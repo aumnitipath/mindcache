@@ -6,17 +6,12 @@ import { Invalid } from "../shared/validation";
 import { limited } from "./fetch";
 import { drain } from "./jobs";
 import { telegram } from "./telegram";
-export function configured(e: Env) {
-	return !!(
-		e.TELEGRAM_BOT_TOKEN &&
-		e.WEBHOOK_SECRET &&
-		/^[1-9]\d+$/.test(e.OWNER_TELEGRAM_ID)
-	);
-}
+import { api, configured } from "./routes";
 export const app = new Hono<{ Bindings: Env }>();
 app.onError((err, c) =>
 	c.json({ error: "ทำรายการไม่สำเร็จ" }, err instanceof Invalid ? 409 : 500),
 );
+app.route("/api", api);
 app.get("/healthz", (c) => c.json({ ok: true }));
 app.post("/telegram/webhook", async (c) => {
 	const e = c.env;
@@ -39,11 +34,13 @@ export default {
 	fetch: app.fetch,
 	async scheduled(_controller: ScheduledController, e: Env) {
 		if (configured(e)) {
-			await e.DB.prepare(
-				"UPDATE jobs SET state='unknown' WHERE state='sending' AND lease<=?",
-			)
-				.bind(Date.now())
-				.run();
+			await e.DB.batch([
+				e.DB.prepare("DELETE FROM sessions WHERE expires<=?").bind(Date.now()),
+				e.DB.prepare("DELETE FROM previews WHERE expires<=?").bind(Date.now()),
+				e.DB.prepare(
+					"UPDATE jobs SET state='unknown' WHERE state='sending' AND lease<=?",
+				).bind(Date.now()),
+			]);
 			await cron(e);
 			await drain(e, telegram(e), Date.now(), 1);
 		}
