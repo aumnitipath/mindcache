@@ -1,8 +1,9 @@
+import { suggest, queueAI } from "./ai";
 import { backup, csv, ensureFolder, get } from "./bookmarks";
 
 import { type Env, job, owner, sql } from "./db";
 import { metadata, publicFetch } from "./fetch";
-import { Delivery, type SendBot, telegram } from "./telegram";
+import { button, Delivery, type SendBot, telegram } from "./telegram";
 import { rule } from "./url";
 type Job = {
 	worker: string;
@@ -32,6 +33,7 @@ folder_id=iif(source='rule',?,folder_id) WHERE id=? AND owner_id=? AND deleted_a
 		id,
 		owner(e),
 	).run();
+	await queueAI(e, "auto:" + id, id, true);
 }
 async function execute(e: Env, j: Job, send: SendBot) {
 	const p = JSON.parse(j.payload);
@@ -69,6 +71,34 @@ async function execute(e: Env, j: Job, send: SendBot) {
 			);
 		return;
 	}
+	if (j.kind === "ai") {
+		const preview = await suggest(
+			e,
+			p.id,
+			j.job_key,
+			p.auto,
+			Date.now(),
+			undefined,
+			p,
+		);
+		if (!preview) {
+			if (!p.auto) await send("ใช้กฎเดิม ดูเหตุผลที่ /ai status");
+			return;
+		}
+		const { result, version } = preview,
+			key = ":" + p.id + ":" + version;
+		return send(
+			"คำแนะนำจากข้อมูลหน้าเว็บ #" +
+				p.id +
+				"\n" +
+				result.category +
+				" · " +
+				result.tags.join(" ") +
+				"\n" +
+				result.summary_th,
+			[[button("ยอมรับ", "accept" + key), button("ทิ้ง", "reject" + key)]],
+		);
+	}
 }
 export async function drain(
 	e: Env,
@@ -98,7 +128,7 @@ export async function drain(
 				state = j.attempts < 3 ? "pending" : "failed";
 			} else if (err instanceof Delivery)
 				state = err.message === "unknown" ? "unknown" : "failed";
-			else state = j.attempts >= 3 ? "failed" : "pending";
+			else state = j.attempts >= 3 || j.kind === "ai" ? "failed" : "pending";
 		}
 		await sql(
 			e,

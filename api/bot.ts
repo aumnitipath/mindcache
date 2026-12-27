@@ -1,3 +1,4 @@
+import { accept, aiCommand, queueAI } from "./ai";
 import {
 	edit,
 	ensureFolder,
@@ -25,7 +26,7 @@ type Update = {
 	};
 };
 const help =
-	"ส่งลิงก์ http/https ได้ครั้งละ 5 รายการ พร้อมโน้ตและ #แท็ก ระวังลิงก์ส่วนตัวและ URL ที่มีรหัสลับ\n/list /search คำ /folder /tags /fav /unread /random /stats /export /cancel";
+	"ส่งลิงก์ http/https ได้ครั้งละ 5 รายการ พร้อมโน้ตและ #แท็ก ระวังลิงก์ส่วนตัวและ URL ที่มีรหัสลับ\n/list /search คำ /folder /tags /fav /unread /random /stats /export /cancel\n/ai status | on | off | auto on | auto off\nAI จะส่งเฉพาะชื่อและคำอธิบายสาธารณะให้ผู้ให้บริการภายนอกเมื่อเปิด คำขอที่ส่งแล้วอาจมีค่าใช้จ่าย";
 export function card(send: SendBot, r: Row, prefix = "") {
 	const b = (t: string, a: string) => btn(t, [a, r.id, r.version].join(":"));
 	return send(
@@ -53,7 +54,7 @@ export function card(send: SendBot, r: Row, prefix = "") {
 						b("หมวด", "folder"),
 					],
 					[b("แท็ก", "tags"), b("โน้ต", "note"), b("ชื่อ", "title")],
-					[b("ลบ", "delete")],
+					[b("แนะนำด้วย AI", "ai"), b("ลบ", "delete")],
 				],
 	);
 }
@@ -86,9 +87,22 @@ async function callback(
 	e: Env,
 	send: SendBot,
 	q: NonNullable<Update["callback_query"]>,
+	update: number,
 ) {
 	await send("", undefined, q.id).catch(() => {});
 	const [action, key, v] = String(q.data).split(":");
+	if (action === "enable") {
+		const state = await settings(e);
+		valid(state && state.ttl > Date.now());
+		const consent = JSON.parse(state.conversation);
+		valid(
+			consent?.ref === key &&
+				consent.provider === e.AI_PROVIDER &&
+				state.epoch === consent.epoch,
+		);
+		await conversation(e, null);
+		return send(await aiCommand(e, "on", Date.now(), consent.epoch));
+	}
 	if (action === "next") {
 		const state = await settings(e);
 		valid(state && state.ttl > Date.now());
@@ -126,6 +140,22 @@ async function callback(
 				btn("ยกเลิก", "show:" + id + ":" + version),
 			],
 		]);
+	if (action === "ai") {
+		const status = await aiCommand(e, "status");
+		if (!status.includes("enabled=true")) return send(status);
+		await queueAI(e, "ai:" + update, id, false);
+		return send("รอตรวจข้อมูลหน้าเว็บ");
+	}
+	if (action === "accept") return card(send, await accept(e, id, version));
+	if (action === "reject") {
+		await sql(
+			e,
+			"DELETE FROM suggestions WHERE bookmark_id=? AND version=?",
+			id,
+			version,
+		).run();
+		return send("ทิ้งคำแนะนำแล้ว");
+	}
 	valid(["confirm", "fav", "read"].includes(action));
 	return card(
 		send,
@@ -147,7 +177,7 @@ async function handle(
 	send: SendBot,
 	lease: string,
 ) {
-	if (u.callback_query) return callback(e, send, u.callback_query);
+	if (u.callback_query) return callback(e, send, u.callback_query, u.update_id);
 	const text = (m.text ?? "").trim(),
 		[command, ...args] = text.split(/\s+/),
 		arg = args.join(" ");
@@ -158,6 +188,20 @@ async function handle(
 		case "/cancel":
 			await conversation(e, null);
 			return send("ยกเลิกแล้ว");
+		case "/ai":
+			if (arg === "on") {
+				const status = await aiCommand(e, "status");
+				const state = await settings(e);
+				valid(state);
+				const ref = crypto.randomUUID().slice(0, 12);
+				await conversation(e, {
+					ref,
+					provider: e.AI_PROVIDER,
+					epoch: state.epoch,
+				});
+				return send(status, [[btn("ยืนยันเปิด AI", "enable:" + ref)]]);
+			}
+			return send(await aiCommand(e, arg));
 		case "/stats": {
 			const s = await stats(e);
 			return send(
