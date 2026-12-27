@@ -1,0 +1,85 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { fixture } from "./db";
+import { signed } from "./signed";
+import { login } from "../api/auth";
+import { job, sql } from "../api/db";
+import { readImport } from "../web/import";
+import { drain } from "../api/jobs";
+import { Delivery } from "../api/telegram";
+import { save } from "../api/bookmarks";
+import { cron } from "../api/automation";
+test("reload after 6 minutes uses proof and keeps original expiry", async (t) => {
+	const e = await fixture(),
+		now = Date.now(),
+		raw = signed();
+	const first = await login(e, raw);
+	t.mock.method(Date, "now", () => now + 360000);
+	await assert.rejects(login(e, raw));
+	const next = await login(e, raw, first.cookie);
+	await assert.rejects(login(e, raw, first.cookie));
+	t.mock.method(Date, "now", () => now + 1900000);
+	await assert.rejects(login(e, raw, next.cookie));
+});
+test("report invalid JSON items independently", () => {
+	assert.equal(
+		readImport(
+			JSON.stringify({
+				version: 1,
+				items: [{ original_url: "https://good.com" }],
+			}),
+		).invalid,
+		1,
+	);
+});
+test("independent export parts on unknown and 429", async () => {
+	const e = await fixture();
+	await job(e, "export:1", "export", { part: 1 }).run();
+	const files: string[] = [];
+	const send = async (
+		_text: string,
+		_keys?: unknown,
+		_cb?: string,
+		file?: string,
+	) => {
+		files.push(file ?? "");
+		if (files.length === 1) throw new Delivery("unknown");
+		if (files.length === 2) throw new Delivery("retry:60");
+	};
+	const now = Date.now();
+	await drain(e, send, now, 5);
+	await drain(e, send, now + 300000, 5);
+	assert.deepEqual(files, [
+		"mindcache-1.json",
+		"mindcache-1.csv",
+		"mindcache-1.csv",
+	]);
+});
+test("waiting occurrences do not starve other reminders", async () => {
+	const e = await fixture();
+	await save(e, 1, { urls: ["https://a.com"], tags: [], note: "", skipped: 0 });
+	for (let id = 1; id <= 4; id++) {
+		await sql(
+			e,
+			"INSERT INTO reminders(owner_id,bookmark_id,due) VALUES(?,?,?)",
+			"123",
+			1,
+			id,
+		).run();
+		if (id < 4)
+			await sql(
+				e,
+				"INSERT INTO delivery_log(occurrence,owner_id,status,lease) VALUES(?,'123','retry',900000)",
+				"123:remind:" + id + ":1",
+			).run();
+	}
+	let calls = 0;
+	await cron(
+		e,
+		async () => {
+			calls++;
+		},
+		300000,
+	);
+	assert.equal(calls, 1);
+});

@@ -1,0 +1,168 @@
+import { useEffect, useState } from "react";
+import type { Item } from "../shared/bookmarks";
+import { api } from "./client";
+import type { readImport } from "./import";
+type Preview = ReturnType<typeof readImport> & { added: number };
+export function Settings({ changed }: { changed: () => void }) {
+	const [status, setStatus] = useState("กำลังโหลด…"),
+		[preview, setPreview] = useState<Preview>(),
+		[message, setMessage] = useState(""),
+		[busy, setBusy] = useState(false),
+		[cursor, setCursor] = useState(0);
+	useEffect(() => {
+		api<{ ai: string }>("settings")
+			.then((v) => setStatus(v.ai))
+			.catch(() => setStatus("โหลดสถานะไม่ได้"));
+	}, []);
+	async function run(fn: () => Promise<void>) {
+		setBusy(true);
+		setMessage("");
+		try {
+			await fn();
+		} catch {
+			setMessage("ดำเนินการไม่สำเร็จ ตรวจไฟล์และลองอีกครั้ง");
+		} finally {
+			setBusy(false);
+		}
+	}
+	async function transfer(items: Item[], commit: boolean) {
+		let added = 0;
+		// Each folder segment may require a D1 round trip. Keep deep imports below the per-request limit.
+		for (let i = commit ? cursor : 0; i < items.length; ) {
+			let end = i,
+				levels = 0;
+			while (
+				end < items.length &&
+				end - i < 10 &&
+				levels + items[end].path.length <= 30
+			) {
+				levels += items[end].path.length;
+				end++;
+			}
+			const result = await api<{ added: number }>("import", "POST", {
+				items: items.slice(i, end),
+				version: 1,
+				commit,
+			});
+			added += result.added;
+			if (commit) setCursor(end);
+			setMessage(
+				(commit ? "บันทึก" : "ตรวจแล้ว") + " " + end + " / " + items.length,
+			);
+			i = end;
+		}
+		return added;
+	}
+	async function inspect(file: File) {
+		setPreview(undefined);
+		setCursor(0);
+		if (file.size > 16000000) throw Error();
+		const { readImport } = await import("./import");
+		const parsed = readImport(await file.text());
+		const added = await transfer(parsed.items, false);
+		setPreview({ ...parsed, added });
+		setMessage("");
+	}
+	async function exportData() {
+		const items: Item[] = [];
+		let after: number | null = 0;
+		do {
+			const data: { items: Item[]; next: number | null } = await api(
+				"export?after=" + after,
+			);
+			items.push(...data.items);
+			after = data.next;
+		} while (after);
+		const a = document.createElement("a");
+		a.href = URL.createObjectURL(
+			new Blob([JSON.stringify({ version: 1, items })], {
+				type: "application/json",
+			}),
+		);
+		a.download = "mindcache.json";
+		a.click();
+		setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+	}
+	return (
+		<section className="settings">
+			<div className="panel">
+				<h2>นำเข้าและสำรองข้อมูล</h2>
+				<label>
+					Chrome Bookmarks HTML หรือ MindCache JSON
+					<input
+						type="file"
+						accept=".html,.htm,.json"
+						disabled={busy}
+						onChange={(ev) => {
+							const f = ev.target.files?.[0];
+							if (f) void run(() => inspect(f));
+							ev.target.value = "";
+						}}
+					/>
+				</label>
+				{preview && (
+					<>
+						<p>
+							ใหม่ {preview.added} · ซ้ำ{" "}
+							{preview.duplicates + preview.items.length - preview.added} ·
+							ผิดรูปแบบ {preview.invalid}
+						</p>
+						<p>
+							หมวด{" "}
+							{[...new Set(preview.items.map((i) => i.path.join(" / ")))].join(
+								", ",
+							)}
+						</p>
+						<button
+							type="button"
+							className="primary"
+							disabled={busy || !preview.added}
+							onClick={() =>
+								run(async () => {
+									await transfer(preview.items, true);
+									setMessage("นำเข้าสำเร็จ");
+									setPreview(undefined);
+									changed();
+								})
+							}
+						>
+							{cursor ? "ทำต่อ" : "ยืนยันนำเข้า"}
+						</button>
+					</>
+				)}
+				<p role="status">{message}</p>
+				<button type="button" disabled={busy} onClick={() => run(exportData)}>
+					ส่งออก JSON
+				</button>
+			</div>
+			<div className="panel">
+				<h2>ผู้ช่วย AI</h2>
+				<p className="whitespace-pre-line">{status}</p>
+				<button
+					type="button"
+					onClick={() =>
+						run(async () =>
+							setStatus(
+								(await api<{ ai: string }>("settings", "PATCH", { ai: "off" }))
+									.ai,
+							),
+						)
+					}
+				>
+					ปิด AI
+				</button>
+			</div>
+			<button
+				type="button"
+				onClick={() =>
+					run(async () => {
+						await api("session", "DELETE");
+						window.dispatchEvent(new Event("logout"));
+					})
+				}
+			>
+				ออกจากระบบ
+			</button>
+		</section>
+	);
+}

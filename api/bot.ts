@@ -27,7 +27,7 @@ type Update = {
 	};
 };
 const help =
-	"ส่งลิงก์ http/https ได้ครั้งละ 5 รายการ พร้อมโน้ตและ #แท็ก ระวังลิงก์ส่วนตัวและ URL ที่มีรหัสลับ\n/list /search คำ /folder /tags /fav /unread /random /stats /export /cancel\n/remind id YYYY-MM-DD HH:mm /reminders /digest on|off /rss add URL หมวด /rss list /rss remove id /check /expire id YYYY-MM-DD /trash /restore id /automation on|off|status\n/ai status | on | off | auto on | auto off\nAI จะส่งเฉพาะชื่อและคำอธิบายสาธารณะให้ผู้ให้บริการภายนอกเมื่อเปิด คำขอที่ส่งแล้วอาจมีค่าใช้จ่าย";
+	"ส่งลิงก์ http/https ได้ครั้งละ 5 รายการ พร้อมโน้ตและ #แท็ก ระวังลิงก์ส่วนตัวและ URL ที่มีรหัสลับ\n/list /search คำ /folder /tags /fav /unread /random /stats /export /cancel\n/app /remind id YYYY-MM-DD HH:mm /reminders /digest on|off /rss add URL หมวด /rss list /rss remove id /check /expire id YYYY-MM-DD /trash /restore id /automation on|off|status\n/ai status | on | off | auto on | auto off\nAI จะส่งเฉพาะชื่อและคำอธิบายสาธารณะให้ผู้ให้บริการภายนอกเมื่อเปิด คำขอที่ส่งแล้วอาจมีค่าใช้จ่าย";
 export function card(send: SendBot, r: Row, prefix = "") {
 	const b = (t: string, a: string) => btn(t, [a, r.id, r.version].join(":"));
 	return send(
@@ -195,6 +195,11 @@ async function handle(
 		[command, ...args] = text.split(/\s+/),
 		arg = args.join(" ");
 	switch (command.split("@")[0]) {
+		case "/app":
+			valid(/^https:\/\/[a-z0-9.-]+$/i.test(e.PUBLIC_BASE_URL));
+			return send("เปิดคลังของคุณ", [
+				[{ text: "MindCache", web_app: { url: e.PUBLIC_BASE_URL + "/app/" } }],
+			]);
 		case "/help":
 		case "/start":
 			return send(help);
