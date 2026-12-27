@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { cron } from "./automation";
 import { webhook } from "./bot";
 import type { Env } from "./db";
 import { Invalid } from "../shared/validation";
@@ -43,6 +44,7 @@ export default {
 			)
 				.bind(Date.now())
 				.run();
+			await cron(e);
 			await drain(e, telegram(e), Date.now(), 1);
 		}
 	},

@@ -1,3 +1,4 @@
+import { automation, reminderButton } from "./automation";
 import { accept, aiCommand, queueAI } from "./ai";
 import {
 	edit,
@@ -26,7 +27,7 @@ type Update = {
 	};
 };
 const help =
-	"ส่งลิงก์ http/https ได้ครั้งละ 5 รายการ พร้อมโน้ตและ #แท็ก ระวังลิงก์ส่วนตัวและ URL ที่มีรหัสลับ\n/list /search คำ /folder /tags /fav /unread /random /stats /export /cancel\n/ai status | on | off | auto on | auto off\nAI จะส่งเฉพาะชื่อและคำอธิบายสาธารณะให้ผู้ให้บริการภายนอกเมื่อเปิด คำขอที่ส่งแล้วอาจมีค่าใช้จ่าย";
+	"ส่งลิงก์ http/https ได้ครั้งละ 5 รายการ พร้อมโน้ตและ #แท็ก ระวังลิงก์ส่วนตัวและ URL ที่มีรหัสลับ\n/list /search คำ /folder /tags /fav /unread /random /stats /export /cancel\n/remind id YYYY-MM-DD HH:mm /reminders /digest on|off /rss add URL หมวด /rss list /rss remove id /check /expire id YYYY-MM-DD /trash /restore id /automation on|off|status\n/ai status | on | off | auto on | auto off\nAI จะส่งเฉพาะชื่อและคำอธิบายสาธารณะให้ผู้ให้บริการภายนอกเมื่อเปิด คำขอที่ส่งแล้วอาจมีค่าใช้จ่าย";
 export function card(send: SendBot, r: Row, prefix = "") {
 	const b = (t: string, a: string) => btn(t, [a, r.id, r.version].join(":"));
 	return send(
@@ -46,7 +47,7 @@ export function card(send: SendBot, r: Row, prefix = "") {
 			(r.link_status ? "\nตรวจลิงก์ · " + r.link_status : "") +
 			(r.summary ? "\nจากข้อมูลหน้าเว็บ · " + r.summary : ""),
 		r.deleted_at
-			? [[b("กู้คืน", "undo")]]
+			? [[b("กู้คืน", "undo"), b("ลบถาวร", "purge")]]
 			: [
 					[
 						b(r.is_read ? "ยังไม่อ่าน" : "อ่านแล้ว", "read"),
@@ -54,7 +55,7 @@ export function card(send: SendBot, r: Row, prefix = "") {
 						b("หมวด", "folder"),
 					],
 					[b("แท็ก", "tags"), b("โน้ต", "note"), b("ชื่อ", "title")],
-					[b("แนะนำด้วย AI", "ai"), b("ลบ", "delete")],
+					[b("เตือน", "remind"), b("แนะนำด้วย AI", "ai"), b("ลบ", "delete")],
 				],
 	);
 }
@@ -110,6 +111,18 @@ async function callback(
 		valid(data?.ref === key);
 		return page(e, send, data.filter);
 	}
+	if (
+		[
+			"snooze",
+			"cancelrem",
+			"day",
+			"week",
+			"remind",
+			"purge",
+			"destroy",
+		].includes(action)
+	)
+		return reminderButton(e, action, Number(key), Number(v), send);
 	const id = Number(key),
 		version = Number(v),
 		r = await get(e, id);
@@ -230,6 +243,16 @@ async function handle(
 		case "/export":
 			await job(e, "export:" + u.update_id, "export", { part: 1 }).run();
 			return send("กำลังจัดไฟล์ JSON และ CSV");
+		case "/remind":
+		case "/reminders":
+		case "/digest":
+		case "/rss":
+		case "/expire":
+		case "/restore":
+		case "/check":
+		case "/automation":
+			return automation(e, command.split("@")[0], arg, send);
+		case "/trash":
 		case "/search":
 		case "/list":
 		case "/fav":
