@@ -1,0 +1,33 @@
+{
+  "name": "mindcache",
+  "main": "api/index.ts",
+  "workers_dev": true,
+  "compatibility_date": "2026-12-22",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "mindcache-db",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "triggers": {
+    "crons": [
+      "*/5 * * * *"
+    ]
+  },
+  "vars": {
+    "PUBLIC_BASE_URL": "",
+    "AI_PROVIDER": "none",
+    "ALLOW_OPENAI": "false",
+    "AI_MODEL": "",
+    "AI_DAILY_CALLS": "20",
+    "OPENAI_MONTHLY_CAP_USD": "0",
+    "OPENAI_TOTAL_CAP_USD": "0",
+    "OPENAI_STOP_AT": "",
+    "FETCH_ALLOWLIST": ""
+  },
+  "observability": {
+    "enabled": false
+  }
+}
