@@ -143,7 +143,10 @@ async function callback(
 						title: "ชื่อใหม่",
 					} as Record<string, string>
 				)[action] +
-				" ภายใน 10 นาที หรือ /cancel",
+				" ภายใน 10 นาที หรือ /cancel\n" +
+				(action === "note"
+					? "พิมพ์ข้อความก่อนลิงก์เพื่อใส่ในโน้ต ถ้าขึ้นต้นด้วยลิงก์จะบันทึกเป็นบุ๊กมาร์ก"
+					: "ถ้าข้อความมีลิงก์ จะบันทึกเป็นบุ๊กมาร์กแทน"),
 		);
 	}
 	if (action === "delete")
@@ -273,7 +276,20 @@ async function handle(
 		state?.conversation && state.ttl > Date.now()
 			? JSON.parse(state.conversation)
 			: null;
-	if (pending?.action && text && !text.startsWith("/")) {
+	const p = parse(m);
+	// Keep prose with a reference as a note, but treat a leading link as a save.
+	const noteReply = pending?.action === "note" && text && !p.startsWithLink;
+	if (p.rejected && (!p.urls.length || noteReply))
+		return send(
+			"พบลิงก์ที่ใช้ไม่ได้ กรุณาส่งใหม่ด้วย URL แบบ http หรือ https ไม่เกิน 2,048 ตัวอักษร โดยไม่มีชื่อผู้ใช้หรือรหัสผ่านใน URL",
+		);
+	if (
+		state &&
+		pending?.action &&
+		text &&
+		!text.startsWith("/") &&
+		(!p.urls.length || noteReply)
+	) {
 		const action = pending.action;
 		const patch =
 			action === "folder"
@@ -289,18 +305,29 @@ async function handle(
 					}
 				: action === "tags"
 					? { tags: text.replaceAll("#", "").split(/\s+/) }
-					: { [action]: text };
-		const row = await edit(e, pending, patch);
-		await conversation(e, null);
+					: { [action]: action === "note" ? p.noteText : text };
+		const row = await edit(e, pending, patch, "manual", {
+			conversation: state.conversation,
+			ttl: state.ttl,
+			updateId: u.update_id,
+			lease,
+		});
 		return card(send, row);
 	}
-	const p = parse(m);
 	if (!p.urls.length) return send(help);
-	const saved = await save(e, u.update_id, p, lease);
+	const saved = await save(
+		e,
+		u.update_id,
+		p,
+		lease,
+		state && pending?.action ? state : undefined,
+	);
 	for (const { row, added } of saved)
 		await card(send, row, added ? "เพิ่มแล้ว" : "มีอยู่แล้ว");
 	if (saved.length && p.skipped)
 		await send("ข้าม " + p.skipped + " ลิงก์ เกิน 5 รายการ");
+	if (saved.length && p.rejected)
+		await send("ข้าม " + p.rejected + " ลิงก์ที่รูปแบบไม่ถูกต้อง");
 }
 export async function webhook(e: Env, u: Update, send: SendBot) {
 	const q = u?.callback_query,
@@ -348,7 +375,7 @@ WHERE processed_updates.nonce LIKE 'processing:%' AND processed_updates.created_
 			throw err;
 		}
 	}
-	// URL saves already finalized the nonce atomically with the bookmark batch.
+	// Bookmark saves and edit replies already finalized their nonce in the batch.
 	await sql(
 		e,
 		"UPDATE processed_updates SET nonce='done' WHERE update_id=? AND nonce=?",

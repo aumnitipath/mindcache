@@ -10,19 +10,29 @@ export type Message = {
 type Entity = { type: string; offset: number; length: number; url?: string };
 export function parse(m: Message) {
 	let text = m.text ?? m.caption ?? "";
+	let noteText = text;
 	const urls: string[] = [];
+	let rejected = 0;
+	let startsWithLink = /^\s*https?:\/\//i.test(text);
 	const add = (s: string) => {
 		try {
 			canonical(s);
 			urls.push(s);
-		} catch {}
+		} catch {
+			rejected++;
+		}
 	};
 	for (const ent of [...(m.entities ?? m.caption_entities ?? [])].sort(
 		(a, b) => b.offset - a.offset,
 	)) {
 		if (!["url", "text_link"].includes(ent.type)) continue;
+		if (!text.slice(0, ent.offset).trim()) startsWithLink = true;
 		const end = ent.offset + ent.length;
-		add(ent.url ?? text.slice(ent.offset, end));
+		const label = text.slice(ent.offset, end);
+		add(ent.url ?? label);
+		if (ent.type === "text_link" && ent.url && ent.url !== label)
+			noteText =
+				noteText.slice(0, end) + " (" + ent.url + ")" + noteText.slice(end);
 		text = text.slice(0, ent.offset) + " " + text.slice(end);
 	}
 	urls.reverse();
@@ -39,6 +49,9 @@ export function parse(m: Message) {
 		.trim()
 		.slice(0, 1500);
 	return {
+		rejected,
+		startsWithLink,
+		noteText: noteText.trim(),
 		urls: urls.slice(0, 5),
 		note,
 		tags: [...tags].slice(0, 20),

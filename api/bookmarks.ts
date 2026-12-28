@@ -164,12 +164,14 @@ export async function ensureFolder(e: Env, path: string[]) {
 	}
 	return positive(parent);
 }
+type PendingEdit = { conversation: string; ttl: number };
 async function insert(
 	e: Env,
 	items: Item[],
 	update?: number,
 	feedFolder?: number,
 	lease?: string,
+	pendingEdit?: PendingEdit,
 ) {
 	const nonce = crypto.randomUUID(),
 		o = owner(e);
@@ -183,6 +185,20 @@ async function insert(
 				nonce,
 				Date.now(),
 				lease ?? null,
+			),
+		);
+	// Consume only the edit observed by this update, atomically with the save.
+	if (update !== undefined && pendingEdit)
+		batch.push(
+			sql(
+				e,
+				`UPDATE settings SET conversation=NULL,ttl=NULL WHERE owner_id=? AND conversation=? AND ttl=?
+AND EXISTS(SELECT 1 FROM processed_updates WHERE update_id=? AND nonce=?)`,
+				o,
+				pendingEdit.conversation,
+				pendingEdit.ttl,
+				update,
+				nonce,
 			),
 		);
 	const indices: number[] = [];
@@ -246,8 +262,9 @@ ON CONFLICT(owner_id,canonical_url) DO NOTHING`,
 export function save(
 	e: Env,
 	id: number,
-	p: ReturnType<typeof parse>,
+	p: Pick<ReturnType<typeof parse>, "urls" | "tags" | "note" | "skipped">,
 	lease?: string,
+	pendingEdit?: PendingEdit,
 ) {
 	return insert(
 		e,
@@ -266,6 +283,7 @@ export function save(
 		id,
 		undefined,
 		lease,
+		pendingEdit,
 	);
 }
 export async function merge(
@@ -363,6 +381,7 @@ export async function edit(
 	r: Pick<Row, "id" | "version">,
 	p: Patch,
 	source = "manual",
+	reply?: PendingEdit & { updateId: number; lease: string },
 ) {
 	valid(p && Object.keys(p).length);
 	const fields = ["version=version+1", "stamp=?"],
@@ -407,19 +426,52 @@ export async function edit(
 		fields.push("source=?");
 		args.push(source);
 	}
-	const result = await e.DB.batch([
+	// A retried edit must never be reinterpreted as a new link after a partial write.
+	const guard = reply
+		? ` AND EXISTS(SELECT 1 FROM settings WHERE owner_id=? AND conversation=? AND ttl=?)
+AND EXISTS(SELECT 1 FROM processed_updates WHERE update_id=? AND nonce=?)`
+		: "";
+	const batch = [
 		sql(
 			e,
 			"UPDATE bookmarks SET " +
 				fields.join(",") +
-				" WHERE id=? AND owner_id=? AND version=?",
+				" WHERE id=? AND owner_id=? AND version=?" +
+				guard,
 			...args,
 			positive(r.id),
 			owner(e),
 			positive(r.version),
+			...(reply
+				? [owner(e), reply.conversation, reply.ttl, reply.updateId, reply.lease]
+				: []),
 		),
 		...(p.tags !== undefined ? tagStatements(e, stamp, p.tags) : []),
-	]);
+	];
+	if (reply) {
+		const changed =
+			" AND EXISTS(SELECT 1 FROM bookmarks WHERE owner_id=? AND stamp=?)";
+		batch.push(
+			sql(
+				e,
+				"UPDATE settings SET conversation=NULL,ttl=NULL WHERE owner_id=?" +
+					changed,
+				owner(e),
+				owner(e),
+				stamp,
+			),
+			sql(
+				e,
+				"UPDATE processed_updates SET nonce='done' WHERE update_id=? AND nonce=?" +
+					changed,
+				reply.updateId,
+				reply.lease,
+				owner(e),
+				stamp,
+			),
+		);
+	}
+	const result = await e.DB.batch(batch);
 	valid(result[0].meta.changes);
 	return get(e, r.id);
 }
