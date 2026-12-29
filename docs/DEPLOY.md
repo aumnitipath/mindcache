@@ -81,3 +81,36 @@ smoke ตรวจ health, /app/, API และ webhook ที่ขาดสิ
 - ส่ง /start และลิงก์เดิมสองครั้ง ตรวจ /search กดโปรดแล้วเปิดแอปจากเมนูบน iPhone, Mac และ Desktop ทดสอบบัญชีอื่นและ URL ตรง
 - ตรวจ /ai status ปิด ส่ง /export และตรวจไฟล์ ตั้งเตือนอีก 10 นาที ตรวจ Telegram, Cron และ /automation status หากเงียบให้ตรวจ bot:status, owner และ secret ถ้าหน้าเปล่าให้ตรวจ assets ที่ /app/
 - ตรวจจำนวนคำขอ CPU แถว D1 และการส่งจริง งานนี้ต้องใช้ระบบที่เปิดใช้งานแล้ว
+
+<a id="ios-shortcut"></a>
+## เพิ่ม iOS Shortcut ให้ Worker เดิม
+
+ใช้กับระบบที่มีฐาน `mindcache-db` และบอตอยู่แล้ว ไม่ต้องสร้างฐานใหม่ ไม่ต้องเปลี่ยนค่า secrets สามตัวเดิม และอย่าเก็บ Shortcut Token ในไฟล์โครงการ ตรวจ `PUBLIC_BASE_URL` ให้ตรง HTTPS origin ของ Worker ไม่มี / ต่อท้าย ตรวจว่า `SHORTCUT_LIMITER` ใช้เลข namespace ที่ไม่ซ้ำกับงานอื่นในบัญชี ค่าในไฟล์คือ `61471` ทบทวน [การจำกัดคำขอ](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) ก่อนเปิดจริง
+
+### ก่อนขอเปิดระบบ
+
+1. รัน [ชุดตรวจในเครื่อง](../README.md) ให้ผ่าน รวมถึง `pnpm exec wrangler d1 migrations apply mindcache-db --local` และ [การตรวจ cURL](shortcut-api.md#curl-local) ค่า `LOCAL_ONLY=true` ใช้เฉพาะในเครื่อง
+2. ตรวจ migration `0004_shortcut.sql` ซึ่งเพิ่มสองคอลัมน์ที่ยอมให้เป็น NULL ตาราง Token และดัชนี ตรวจว่า `AI_PROVIDER=none`, `ALLOW_OPENAI=false`, `FETCH_ALLOWLIST` ว่างและไม่มีการเปิด AI จริง
+3. ตรวจว่า `SHORTCUT_DISABLED` เป็นสตริง `"false"` ใน `wrangler.jsonc` เมื่อต้องการเปิดรับข้อมูล หากต้องการลงรุ่นอ่านข้อมูลก่อนให้ตั้งเป็น `"true"` แล้วเปิดอีกครั้งหลังตรวจพร้อม
+
+### หลังได้รับอนุญาตให้เปลี่ยน Production เท่านั้น
+
+ยืนยันบัญชีและ DB binding ให้ตรงก่อน สร้างและตรวจ [สำเนา D1](RESTORE.md) นอก Git ก่อน apply ต้องเห็นรายการ migration ที่คาดไว้เท่านั้น หากฐานอยู่ที่ 0003 จะเหลือเพียง 0004 เมื่อ migration สำเร็จจึงลง Worker พร้อม assets ให้ใช้โค้ดรุ่นเดียวกันทั้งสองส่วน
+
+```bash
+pnpm exec wrangler whoami
+pnpm exec wrangler d1 migrations list mindcache-db --remote
+pnpm exec wrangler d1 migrations apply mindcache-db --remote
+pnpm build
+pnpm exec wrangler deploy
+pnpm smoke -- https://mindcache.aumnitipath.workers.dev
+```
+
+`smoke` ตรวจ health, assets และการปฏิเสธคำขอที่ไม่มีสิทธิ์ หากได้รับอนุญาตให้อัปเดตเมนูและ webhook ของบอตด้วย ตรวจ `.dev.vars` ให้เป็นบอตเดียวกันแล้วรัน `pnpm bot:register` และ `pnpm bot:status` การลงทะเบียนตั้งเมนูและ webhook ซ้ำ การพิมพ์คำสั่งตรงใช้ได้แม้ยังไม่อัปเดตเมนู ทดสอบบันทึกจริงบน iPhone หลังได้รับอนุญาตให้เขียนข้อมูลจริงเท่านั้น ดู [คู่มือตั้งค่า](ios-shortcut-setup.md)
+
+### ปิดและย้อนกลับโดยรักษาข้อมูล
+
+1. กรณี Token รั่ว ใช้ `/shortcut_revoke` จากแชตเจ้าของ การปิดรับข้อมูลชั่วคราวอย่างเดียวไม่ทำให้ Token เดิมหมดอายุ
+2. หากต้องปิดทั้งฟีเจอร์ หลังได้รับอนุญาตให้แก้ `SHORTCUT_DISABLED` เป็น `"true"` ใน `wrangler.jsonc` ของรุ่นที่อ่านรายการข้อความได้ รัน `pnpm build` แล้ว `pnpm exec wrangler deploy` ตรวจว่า POST ถูกปิดด้วย 503 สำหรับไคลเอนต์ที่ถูกต้อง ยังอ่านรายการและใช้ `/shortcut_revoke` ได้ หากจำเป็นให้เพิกถอนก่อนเปิดใหม่
+3. คง migration 0004 และข้อมูลไว้ ไม่ลบคอลัมน์หรือตาราง รุ่นก่อนรองรับข้อความอาจเปิด Mini App ไม่ได้เมื่อพบ `original_url=""` หากมีข้อความแล้ว ให้ใช้รุ่นที่อ่านได้พร้อมปิดฟีเจอร์และแก้ไปข้างหน้า หากยังไม่เคยเก็บข้อความ ให้ตรวจความเข้ากันได้ของรุ่นที่จะย้อนกลับและค่าที่ใช้งานก่อนเปลี่ยน Worker การย้อน Worker ไม่ย้อน D1
+4. เมื่อตรวจและอนุมัติให้เปิดใหม่แล้ว ตั้ง `SHORTCUT_DISABLED` เป็น `"false"` ลง Worker และตรวจเมนูอีกครั้ง ออก Token ใหม่หากเคยยกเลิกหรือสงสัยว่ารั่ว

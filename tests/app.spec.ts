@@ -41,6 +41,31 @@ test("direct browser, Telegram session, bot changes, pagination, import and relo
 				},
 				async () => {},
 			);
+		const text = "จาก iPhone\nบรรทัดถัดไป 🍋";
+		let token = "";
+		await webhook(
+			e,
+			{
+				update_id: 15,
+				message: { chat, from: actor, text: "/shortcut_token" },
+			},
+			async (reply) => {
+				token = reply.match(/mcsc_[a-f0-9]{64}/)?.[0] ?? "";
+			},
+		);
+		const capture = await app.request(
+			e.PUBLIC_BASE_URL + "/api/shortcut/save",
+			{
+				method: "POST",
+				headers: {
+					Authorization: "Bearer " + token,
+					"Content-Type": "application/json",
+				},
+				body: JSON.stringify({ content: text, source: "ios_shortcut" }),
+			},
+			e,
+		);
+		expect(capture.status).toBe(200);
 		let tracking = false;
 		await page.route("**/*", async (route) => {
 			const req = route.request(),
@@ -102,6 +127,10 @@ test("direct browser, Telegram session, bot changes, pagination, import and relo
 			launch,
 		);
 		await page.reload();
+		const note = page.locator("article").filter({ hasText: "จาก iPhone" });
+		await expect(note).toBeVisible();
+		await expect(note.locator("a")).toHaveCount(0);
+		await expect(note).toContainText("บรรทัดถัดไป 🍋");
 		await expect(page.getByText("คู่มือ 10", { exact: true })).toBeVisible();
 		await page.screenshot({ path: info.outputPath("library.png") });
 		expect(await attempt(launch)).toBe(401);
@@ -114,7 +143,7 @@ test("direct browser, Telegram session, bot changes, pagination, import and relo
 				() => document.documentElement.scrollWidth <= innerWidth,
 			),
 		).toBe(true);
-		await page.getByRole("button", { name: "ถัดไป" }).click();
+		await page.getByRole("button", { name: "ถัดไป", exact: true }).click();
 		await expect(page.getByText("คู่มือ 0", { exact: true })).toBeVisible();
 		await webhook(
 			e,
@@ -174,10 +203,35 @@ test("direct browser, Telegram session, bot changes, pagination, import and relo
 		}
 		expect(
 			await DB.prepare("SELECT count(*) n FROM bookmarks").first("n"),
-		).toBe(12);
+		).toBe(13);
 		expect(await DB.prepare("SELECT count(*) n FROM ai_usage").first("n")).toBe(
 			0,
 		);
+		const items = Array.from({ length: 10 }, (_, n) => ({
+			original_url: "",
+			title: "ข้อความ " + n,
+			note: "ก".repeat(1500),
+			original_content: "ก".repeat(4095) + n,
+			capture_source: "ios_shortcut",
+			path: ["Inbox"],
+			tags: [],
+			created_at: Date.now(),
+			deleted_at: null,
+			favorite: 0,
+			is_read: 0,
+		}));
+		await page.locator("input[type=file]").setInputFiles({
+			name: "long-notes.json",
+			mimeType: "application/json",
+			buffer: Buffer.from(JSON.stringify({ version: 1, items })),
+		});
+		await page
+			.getByRole("button", { name: "ยืนยันนำเข้า" })
+			.click({ timeout: 5000 });
+		await expect(page.getByText(/นำเข้าสำเร็จ/)).toBeVisible();
+		expect(
+			await DB.prepare("SELECT count(*) n FROM bookmarks").first("n"),
+		).toBe(23);
 		await page.context().clearCookies();
 		await page.reload();
 		await expect(page.getByText("เปิด MindCache จาก Telegram")).toBeVisible();

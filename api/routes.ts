@@ -11,16 +11,9 @@ import {
 	stats,
 	tags,
 } from "./bookmarks";
-import { type Env, hash, owner, sql, all } from "./db";
+import { type Env, hash, owner, sql, all, configured } from "./db";
 import { Invalid, positive, str, valid } from "../shared/validation";
 import { limited } from "./fetch";
-export function configured(e: Env) {
-	return !!(
-		e.TELEGRAM_BOT_TOKEN &&
-		e.WEBHOOK_SECRET &&
-		/^[1-9]\d+$/.test(e.OWNER_TELEGRAM_ID)
-	);
-}
 export const api = new Hono<{ Bindings: Env; Variables: { digest: string } }>();
 api.use("*", async (c, next) => {
 	c.header("Cache-Control", "no-store");
@@ -108,7 +101,7 @@ api.patch("/bookmarks/:id", async (c) => {
 });
 api.post("/bookmarks/:id/open", async (c) => {
 	const b = await get(c.env, Number(c.req.param("id")));
-	valid(!b.deleted_at);
+	valid(!b.deleted_at && b.original_url);
 	await sql(
 		c.env,
 		"INSERT INTO opens(owner_id,bookmark_id,opened) VALUES(?,?,?)",

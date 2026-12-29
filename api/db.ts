@@ -1,5 +1,9 @@
 export interface Env {
 	DB: D1Database;
+	SHORTCUT_DISABLED?: string;
+	SHORTCUT_LIMITER?: {
+		limit(options: { key: string }): Promise<{ success: boolean }>;
+	};
 	OWNER_TELEGRAM_ID: string;
 	TELEGRAM_BOT_TOKEN: string;
 	WEBHOOK_SECRET: string;
@@ -23,6 +27,15 @@ export async function all<T>(e: Env, s: string, ...args: unknown[]) {
 	return (await sql(e, s, ...args).all<T>()).results;
 }
 export const owner = (e: Env) => e.OWNER_TELEGRAM_ID;
+export const activeShortcut =
+	"token_hash=? AND user_id=? AND scope='shortcut:save' AND revoked_at IS NULL AND expires_at>?";
+export function configured(e: Env) {
+	return !!(
+		e.TELEGRAM_BOT_TOKEN &&
+		e.WEBHOOK_SECRET &&
+		/^[1-9]\d+$/.test(owner(e))
+	);
+}
 export const settings = (e: Env) =>
 	sql(e, "SELECT * FROM settings WHERE owner_id=?", owner(e)).first<{
 		epoch: number;

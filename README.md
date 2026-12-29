@@ -2,6 +2,12 @@
 
 คลังบุ๊กมาร์กภาษาไทยสำหรับเจ้าของ Telegram คนเดียว บอตกับ Mini App อ่านข้อมูลจาก D1 ชุดเดียวกันบน Worker หนึ่งตัว เก็บเวลา UTC และแสดงเวลาไทย ค่าเริ่มต้นปิด AI, digest และการดึงเว็บภายนอก
 
+## บันทึกจาก iPhone
+
+หลังอัปเดต Worker และ D1 ถึง `0004_shortcut.sql` ให้เปิดแชตส่วนตัวของบอต พิมพ์ `/shortcut` และ `/shortcut_token` แล้วตั้ง [Save to MindCache ทีละขั้นตอน](docs/ios-shortcut-setup.md) จากนั้นใช้เมนูแชร์เพื่อบันทึกลิงก์ ข้อความไทยหลายบรรทัด หรือทั้งสองอย่างโดยตรง การขอ Token ใหม่ใช้แทนตัวเดิมทุกเครื่อง ใช้ `/shortcut_revoke` หากทำเครื่องหาย ห้ามแชร์คำสั่งลัดที่มี Token
+
+ดู [API และวิธีทดสอบ cURL ในเครื่อง](docs/shortcut-api.md) กับ [การเปิดใช้และย้อนกลับ](docs/DEPLOY.md#ios-shortcut) ใช้ `SHORTCUT_DISABLED=true` เพื่อปิดรับข้อมูลและหยุดออก Token ชั่วคราว โดยไม่กระทบการอ่านคลังและการเพิกถอนสิทธิ์
+
 ## ตรวจในเครื่องบน Mac
 
 ใช้ Node ตาม .node-version, pnpm ตาม packageManager และ Google Chrome ที่ติดตั้งในเครื่องสำหรับ Playwright รันจาก root

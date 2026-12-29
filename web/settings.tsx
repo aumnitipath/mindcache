@@ -27,18 +27,25 @@ export function Settings({ changed }: { changed: () => void }) {
 	}
 	async function transfer(items: Item[], commit: boolean) {
 		let added = 0;
+		const encoder = new TextEncoder();
 		// Each folder segment may require a D1 round trip. Keep deep imports below the per-request limit.
 		for (let i = commit ? cursor : 0; i < items.length; ) {
+			// Reserve space for the JSON envelope. Preview and commit need identical groups.
 			let end = i,
+				bytes = 64,
 				levels = 0;
 			while (
 				end < items.length &&
 				end - i < 10 &&
 				levels + items[end].path.length <= 30
 			) {
+				const size = encoder.encode(JSON.stringify(items[end])).length + 1;
+				if (bytes + size > 131072) break;
+				bytes += size;
 				levels += items[end].path.length;
 				end++;
 			}
+			if (end === i) throw Error("Item exceeds import limit");
 			const result = await api<{ added: number }>("import", "POST", {
 				items: items.slice(i, end),
 				version: 1,

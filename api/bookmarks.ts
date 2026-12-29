@@ -1,9 +1,10 @@
-import { all, type Env, owner, sql } from "./db";
+import { activeShortcut, all, type Env, hash, owner, sql } from "./db";
 import { str, valid, positive } from "../shared/validation";
 import { rule, type parse } from "./url";
-import { canonical, url } from "../shared/url";
+import { url } from "../shared/url";
 import {
 	cleanTags,
+	itemKey,
 	normalize,
 	type Folder,
 	type Patch,
@@ -34,6 +35,8 @@ function decode(r: Stored): Row {
 	} = r;
 	return {
 		source,
+		capture_source: r.capture_source,
+		original_content: r.original_content,
 		id,
 		original_url,
 		title,
@@ -88,8 +91,8 @@ export async function list(e: Env, f: Filter) {
 		args.push(str(f.tag, 40));
 	}
 	if (f.q) {
-		query += ` AND (instr(lower(b.title),lower(?)) OR instr(lower(b.original_url),lower(?)) OR instr(lower(b.note),lower(?)) OR EXISTS(SELECT 1 FROM bookmark_tags bt JOIN tags t ON t.id=bt.tag_id WHERE bt.bookmark_id=b.id AND instr(lower(t.name),lower(?))))`;
-		args.push(...Array(4).fill(str(f.q, 200)));
+		query += ` AND (instr(lower(b.title),lower(?)) OR instr(lower(b.original_url),lower(?)) OR instr(lower(b.note),lower(?)) OR instr(lower(b.original_content),lower(?)) OR EXISTS(SELECT 1 FROM bookmark_tags bt JOIN tags t ON t.id=bt.tag_id WHERE bt.bookmark_id=b.id AND instr(lower(t.name),lower(?))))`;
+		args.push(...Array(5).fill(str(f.q, 200)));
 	}
 	if (f.after) {
 		query += " AND b.id<?";
@@ -165,17 +168,36 @@ export async function ensureFolder(e: Env, path: string[]) {
 	return positive(parent);
 }
 type PendingEdit = { conversation: string; ttl: number };
+async function storageKey(i: Item) {
+	const key = itemKey(i);
+	return i.original_url ? key : "text:" + (await hash(key));
+}
 async function insert(
 	e: Env,
 	items: Item[],
-	update?: number,
-	feedFolder?: number,
-	lease?: string,
-	pendingEdit?: PendingEdit,
+	{
+		update,
+		feedFolder,
+		lease,
+		pendingEdit,
+		shortcut,
+	}: {
+		update?: number;
+		feedFolder?: number;
+		lease?: string;
+		pendingEdit?: PendingEdit;
+		shortcut?: string;
+	},
 ) {
 	const nonce = crypto.randomUUID(),
 		o = owner(e);
 	const batch: D1PreparedStatement[] = [];
+	// Recheck the credential in the write transaction after streaming the request.
+	const gate = shortcut
+		? `EXISTS(SELECT 1 FROM shortcut_tokens WHERE ${activeShortcut})`
+		: "1";
+	const gateArgs = shortcut ? [shortcut, o, Date.now()] : [];
+	if (shortcut) batch.push(sql(e, `SELECT 1 WHERE ${gate}`, ...gateArgs));
 	if (update !== undefined)
 		batch.push(
 			sql(
@@ -201,43 +223,81 @@ AND EXISTS(SELECT 1 FROM processed_updates WHERE update_id=? AND nonce=?)`,
 				nonce,
 			),
 		);
-	const indices: number[] = [];
+	const indices: { write: number; read: number }[] = [];
 	const paths = new Map<string, number>();
 	for (const item of items) {
 		const i = normalize(item),
-			key = canonical(i.original_url),
+			key = await storageKey(i),
 			path = JSON.stringify(i.path);
-		const folder =
-			feedFolder ?? paths.get(path) ?? (await ensureFolder(e, i.path));
-		paths.set(path, folder);
+		let folderSql = "?";
+		let folderArgs: (string | number)[];
+		if (shortcut) {
+			// Rule-based captures always use a top-level folder.
+			valid(i.path.length === 1);
+			folderArgs = [o, i.path[0]];
+			if (!paths.has(path)) {
+				batch.push(
+					sql(
+						e,
+						`INSERT OR IGNORE INTO folders(owner_id,name,parent_id) SELECT ?,?,NULL WHERE ${gate}`,
+						...folderArgs,
+						...gateArgs,
+					),
+				);
+				paths.set(path, 0);
+			}
+			folderSql =
+				"(SELECT id FROM folders WHERE owner_id=? AND name=? AND parent_id IS NULL)";
+		} else {
+			const folder =
+				feedFolder ?? paths.get(path) ?? (await ensureFolder(e, i.path));
+			paths.set(path, folder);
+			folderArgs = [folder];
+		}
 		const stamp = crypto.randomUUID();
-		indices.push(batch.length);
+		const write = batch.length;
 		batch.push(
 			sql(
 				e,
 				`INSERT INTO bookmarks(owner_id,original_url,canonical_url,title,note,folder_id,favorite,is_read,created_at,deleted_at,summary,stamp,source)
-SELECT ?,?,?,?,?,?,?,?,?,?,?,?,? WHERE (? IS NULL OR EXISTS(SELECT 1 FROM processed_updates WHERE update_id=? AND nonce=?))
+SELECT ?,?,?,?,?,${folderSql},?,?,?,?,?,?,? WHERE ${gate} AND (? IS NULL OR EXISTS(SELECT 1 FROM processed_updates WHERE update_id=? AND nonce=?))
 ON CONFLICT(owner_id,canonical_url) DO NOTHING`,
 				o,
 				i.original_url,
 				key,
 				i.title,
 				i.note,
-				folder,
+				...folderArgs,
 				i.favorite,
 				i.is_read,
 				i.created_at,
 				i.deleted_at,
 				i.summary,
 				stamp,
-				update === undefined ? "manual" : "rule",
+				update !== undefined || shortcut ? "rule" : "manual",
+				...gateArgs,
 				update ?? null,
 				update ?? null,
 				nonce,
 			),
 		);
+		if (i.capture_source)
+			batch.push(
+				sql(
+					e,
+					"UPDATE bookmarks SET capture_source=?,original_content=? WHERE owner_id=? AND stamp=?",
+					i.capture_source,
+					i.original_content,
+					o,
+					stamp,
+				),
+			);
 		if (i.tags.length) batch.push(...tagStatements(e, stamp, i.tags));
-		if (update !== undefined)
+		if (
+			(update !== undefined ||
+				(shortcut && e.LOCAL_ONLY !== "true" && e.FETCH_ALLOWLIST?.trim())) &&
+			i.original_url
+		)
 			batch.push(
 				sql(
 					e,
@@ -249,41 +309,90 @@ ON CONFLICT(owner_id,canonical_url) DO NOTHING`,
 					stamp,
 				),
 			);
+		indices.push({ write, read: batch.length });
 		batch.push(sql(e, projection + " AND b.canonical_url=?", o, key));
 	}
 	if (!batch.length) return [];
 	const results = await e.DB.batch<Stored>(batch);
+	if (shortcut && !results[0].results.length) return [];
 	if (update !== undefined && !results[0].meta.changes) return [];
-	return indices.map((idx, n) => ({
-		added: !!results[idx].meta.changes,
-		row: decode(results[(indices[n + 1] ?? results.length) - 1].results[0]),
+	return indices.map(({ write, read }) => ({
+		added: !!results[write].meta.changes,
+		row: decode(results[read].results[0]),
+	}));
+}
+type Parsed = Pick<
+	ReturnType<typeof parse>,
+	"urls" | "tags" | "note" | "skipped"
+>;
+function bookmarkItems(p: Parsed) {
+	return p.urls.map((raw) => ({
+		original_url: raw,
+		title: url(raw).hostname,
+		path: [rule(raw)],
+		tags: p.tags,
+		note: p.note,
+		created_at: Date.now(),
+		deleted_at: null,
+		summary: null,
+		favorite: 0,
+		is_read: 0,
 	}));
 }
 export function save(
 	e: Env,
 	id: number,
-	p: Pick<ReturnType<typeof parse>, "urls" | "tags" | "note" | "skipped">,
+	p: Parsed,
 	lease?: string,
 	pendingEdit?: PendingEdit,
 ) {
+	return insert(e, bookmarkItems(p), { update: id, lease, pendingEdit });
+}
+export async function saveShortcut(
+	e: Env,
+	p: Parsed,
+	content: string,
+	digest: string,
+) {
+	const capture = {
+		capture_source: "ios_shortcut" as const,
+		original_content: content,
+	};
+	const text = content.trim();
+	if (p.urls.length) {
+		const saved = await insert(
+			e,
+			bookmarkItems(p).map((i) => ({ ...i, ...capture })),
+			{ shortcut: digest },
+		);
+		if (
+			!saved.length ||
+			(!p.note && !p.tags.length) ||
+			saved.some(
+				({ added, row }) => added || row.original_content?.trim() === text,
+			)
+		)
+			return saved;
+		// Keep distinct prose when every link already exists, without editing old notes.
+	}
 	return insert(
 		e,
-		p.urls.map((raw) => ({
-			original_url: raw,
-			title: url(raw).hostname,
-			path: [rule(raw)],
-			tags: p.tags,
-			note: p.note,
-			created_at: Date.now(),
-			deleted_at: null,
-			summary: null,
-			favorite: 0,
-			is_read: 0,
-		})),
-		id,
-		undefined,
-		lease,
-		pendingEdit,
+		[
+			{
+				...capture,
+				original_url: "",
+				title: Array.from(text.split(/\r?\n/)[0]).slice(0, 80).join(""),
+				path: ["Inbox"],
+				tags: p.tags,
+				note: text.length <= 1500 ? text : "",
+				created_at: Date.now(),
+				deleted_at: null,
+				summary: null,
+				favorite: 0,
+				is_read: 0,
+			},
+		],
+		{ shortcut: digest },
 	);
 }
 export async function merge(
@@ -295,10 +404,9 @@ export async function merge(
 	valid(Array.isArray(raw) && raw.length <= 10);
 	const items = raw.map(normalize);
 	if (commit)
-		return (await insert(e, items, undefined, feedFolder)).filter(
-			(x) => x.added,
-		).length;
-	const keys = [...new Set(items.map((i) => canonical(i.original_url)))];
+		return (await insert(e, items, { feedFolder })).filter((x) => x.added)
+			.length;
+	const keys = [...new Set(await Promise.all(items.map(storageKey)))];
 	const found = await sql(
 		e,
 		"SELECT count(*) n FROM bookmarks WHERE owner_id=? AND canonical_url IN (SELECT value FROM json_each(?))",
@@ -333,6 +441,12 @@ export async function backup(e: Env, after?: number) {
 			title,
 			note,
 			original_url,
+			...(r.capture_source
+				? {
+						capture_source: r.capture_source,
+						original_content: r.original_content,
+					}
+				: {}),
 			favorite,
 			is_read,
 			tags,
@@ -351,6 +465,8 @@ export async function backup(e: Env, after?: number) {
 export function csv(items: Item[]) {
 	const fields = [
 		"original_url",
+		"capture_source",
+		"original_content",
 		"title",
 		"note",
 		"tags",

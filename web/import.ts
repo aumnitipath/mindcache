@@ -1,6 +1,6 @@
 import { parse, type DefaultTreeAdapterMap } from "parse5";
-import { normalize, type Item } from "../shared/bookmarks";
-import { canonical, url } from "../shared/url";
+import { itemKey, normalize, type Item } from "../shared/bookmarks";
+import { url } from "../shared/url";
 type Node = DefaultTreeAdapterMap["node"];
 function text(node: Node): string {
 	return "value" in node
@@ -17,7 +17,7 @@ export function readImport(data: string) {
 	function add(i: Item) {
 		try {
 			const checked = normalize(i);
-			const key = canonical(checked.original_url);
+			const key = itemKey(checked);
 			if (seen.has(key)) {
 				duplicates++;
 				return;

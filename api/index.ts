@@ -1,16 +1,19 @@
 import { Hono } from "hono";
 import { cron } from "./automation";
 import { webhook } from "./bot";
-import type { Env } from "./db";
+import { configured, type Env } from "./db";
 import { Invalid } from "../shared/validation";
 import { limited } from "./fetch";
 import { drain } from "./jobs";
 import { telegram } from "./telegram";
-import { api, configured } from "./routes";
+import { api } from "./routes";
+import { shortcutRequest } from "./shortcut";
 export const app = new Hono<{ Bindings: Env }>();
 app.onError((err, c) =>
 	c.json({ error: "ทำรายการไม่สำเร็จ" }, err instanceof Invalid ? 409 : 500),
 );
+// Native Shortcuts have no browser Origin. Only this exact POST uses the save-only token.
+app.post("/api/shortcut/save", (c) => shortcutRequest(c.env, c.req.raw));
 app.route("/api", api);
 app.get("/healthz", (c) => c.json({ ok: true }));
 app.post("/telegram/webhook", async (c) => {

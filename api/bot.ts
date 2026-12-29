@@ -15,6 +15,7 @@ import type { Row } from "../shared/bookmarks";
 import { type Env, job, owner, settings, sql } from "./db";
 import { Invalid, str, valid } from "../shared/validation";
 import { parse, type Message } from "./url";
+import { manageShortcut } from "./shortcut";
 import { button as btn, Delivery, type SendBot } from "./telegram";
 type Update = {
 	update_id: number;
@@ -37,13 +38,13 @@ export function card(send: SendBot, r: Row, prefix = "") {
 			" · " +
 			r.title +
 			"\n" +
-			r.original_url +
+			(r.original_url || "ข้อความ") +
 			"\n" +
 			r.folder +
 			" " +
 			r.tags.map((t) => "#" + t).join(" ") +
 			"\n" +
-			r.note.slice(0, 900) +
+			(r.note || (!r.original_url && r.original_content) || "").slice(0, 900) +
 			(r.link_status ? "\nตรวจลิงก์ · " + r.link_status : "") +
 			(r.summary ? "\nจากข้อมูลหน้าเว็บ · " + r.summary : ""),
 		r.deleted_at
@@ -198,6 +199,12 @@ async function handle(
 		[command, ...args] = text.split(/\s+/),
 		arg = args.join(" ");
 	switch (command.split("@")[0]) {
+		case "/shortcut":
+		case "/shortcut_token":
+		case "/shortcut_revoke":
+			return send(
+				await manageShortcut(e, command.split("@")[0], u.update_id, lease),
+			);
 		case "/app":
 			valid(/^https:\/\/[a-z0-9.-]+$/i.test(e.PUBLIC_BASE_URL));
 			return send("เปิดคลังของคุณ", [
@@ -205,7 +212,7 @@ async function handle(
 			]);
 		case "/help":
 		case "/start":
-			return send(help);
+			return send(help + "\n/shortcut บันทึกจากแผ่นแชร์บน iPhone");
 		case "/cancel":
 			await conversation(e, null);
 			return send("ยกเลิกแล้ว");

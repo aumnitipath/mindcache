@@ -469,7 +469,9 @@ function LibraryApp() {
 						) : (
 							<section className={grid ? "cards" : "rows"}>
 								{rows.map((r) => {
-									const host = new URL(r.original_url).hostname;
+									const host = r.original_url
+										? new URL(r.original_url).hostname
+										: "ข้อความ";
 									return (
 										<article
 											draggable
@@ -508,7 +510,12 @@ function LibraryApp() {
 												onClick={() => setEditing(r)}
 											>
 												<strong>{r.title}</strong>
-												<span>{r.note || r.summary || r.original_url}</span>
+												<span>
+													{r.note ||
+														r.summary ||
+														r.original_content ||
+														r.original_url}
+												</span>
 											</button>
 											<div className="chips">
 												<span>{r.folder}</span>
@@ -532,7 +539,7 @@ function LibraryApp() {
 													>
 														กู้คืน
 													</button>
-												) : (
+												) : r.original_url ? (
 													<a
 														aria-label={"เปิด " + r.title}
 														href={r.original_url}
@@ -551,7 +558,7 @@ function LibraryApp() {
 													>
 														<ExternalLink />
 													</a>
-												)}
+												) : null}
 											</footer>
 										</article>
 									);
@@ -605,7 +612,18 @@ function LibraryApp() {
 								<X />
 							</button>
 						</div>
-						<p>{editing.original_url}</p>
+						{editing.original_url && <p>{editing.original_url}</p>}
+						{editing.original_content &&
+							editing.original_content !== editing.original_url && (
+								<details>
+									<summary>ข้อความต้นฉบับจาก iPhone</summary>
+									<p
+										style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
+									>
+										{editing.original_content}
+									</p>
+								</details>
+							)}
 						<label>
 							ชื่อ
 							<input

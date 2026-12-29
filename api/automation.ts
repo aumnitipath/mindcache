@@ -146,7 +146,7 @@ export function linkStatus(status: number, misses: number) {
 async function check(e: Env, s: State, send: SendBot) {
 	const rows = await all<{ id: number; original_url: string; misses: number }>(
 		e,
-		"SELECT id,original_url,misses FROM bookmarks WHERE owner_id=? AND deleted_at IS NULL AND id>? ORDER BY id LIMIT 3",
+		"SELECT id,original_url,misses FROM bookmarks WHERE owner_id=? AND original_url<>'' AND deleted_at IS NULL AND id>? ORDER BY id LIMIT 3",
 		owner(e),
 		s.check_cursor,
 	);
@@ -365,7 +365,14 @@ async function digest(e: Env, due: number) {
 			"\nค้างอ่านเกิน 7 วัน " +
 			old.length +
 			" รายการแรก",
-		keys: old.map((b) => [{ text: b.title.slice(0, 50), url: b.original_url }]),
+		keys: old.map((b) => [
+			{
+				text: b.title.slice(0, 50),
+				...(b.original_url
+					? { url: b.original_url }
+					: { callback_data: "show:" + b.id + ":" + b.version }),
+			},
+		]),
 	};
 }
 type Notice = { text: string; keys?: import("./telegram").Button[][] };
