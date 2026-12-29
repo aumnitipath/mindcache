@@ -4,6 +4,16 @@
 
 คู่มือนี้ใช้กับ Worker ที่อัปเดตตาม [ขั้นตอนเปิดใช้และย้อนกลับ](DEPLOY.md#ios-shortcut) แล้วเท่านั้น ระหว่างพัฒนาให้ทดสอบบน Mac ด้วย [cURL ในเครื่อง](shortcut-api.md#curl-local) โดยใช้ฐานและ Token จำลอง อย่าใช้ข้อมูลส่วนตัวหรือทดสอบกับ Production
 
+## คู่มือภาพ 6 ขั้นตอน
+
+แตะภาพเพื่อขยาย ภาพเหล่านี้เป็นตัวอย่างจำลอง ชื่อปุ่มอาจต่างกันตามภาษาและรุ่น iOS ใช้ค่า Token ที่บอตส่งให้คุณเท่านั้น
+
+| 1. ขอ Token | 2. เปิดแผ่นแชร์ | 3. รวมข้อมูล |
+| --- | --- | --- |
+| [![ขอ Token จากบอต](ios-shortcut/01.png)](ios-shortcut/01.png) | [![เปิดแผ่นแชร์](ios-shortcut/02.png)](ios-shortcut/02.png) | [![แปลงข้อมูลเป็นข้อความ](ios-shortcut/03.png)](ios-shortcut/03.png) |
+| **4. URL และสิทธิ์** | **5. ตั้งค่า JSON** | **6. ตรวจผล** |
+| [![กำหนด URL และ Header](ios-shortcut/04.png)](ios-shortcut/04.png) | [![ตั้งค่า JSON](ios-shortcut/05.png)](ios-shortcut/05.png) | [![ตรวจคำตอบและแจ้งผล](ios-shortcut/06.png)](ios-shortcut/06.png) |
+
 ## 1. ขอ Token จากบอตหลังเปิดระบบ
 
 1. เปิดห้องส่วนตัวของบอต MindCache ด้วยบัญชีเจ้าของ พิมพ์ `/shortcut` ตรวจชื่อโฮสต์ให้ตรงกับ Worker ของคุณ เก็บ URL ที่ลงท้ายด้วย `/api/shortcut/save`

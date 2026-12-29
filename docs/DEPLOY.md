@@ -106,7 +106,9 @@ pnpm exec wrangler deploy
 pnpm smoke -- https://mindcache.aumnitipath.workers.dev
 ```
 
-`smoke` ตรวจ health, assets และการปฏิเสธคำขอที่ไม่มีสิทธิ์ หากได้รับอนุญาตให้อัปเดตเมนูและ webhook ของบอตด้วย ตรวจ `.dev.vars` ให้เป็นบอตเดียวกันแล้วรัน `pnpm bot:register` และ `pnpm bot:status` การลงทะเบียนตั้งเมนูและ webhook ซ้ำ การพิมพ์คำสั่งตรงใช้ได้แม้ยังไม่อัปเดตเมนู ทดสอบบันทึกจริงบน iPhone หลังได้รับอนุญาตให้เขียนข้อมูลจริงเท่านั้น ดู [คู่มือตั้งค่า](ios-shortcut-setup.md)
+`smoke` ตรวจ health, assets และการปฏิเสธคำขอที่ไม่มีสิทธิ์ การพิมพ์คำสั่งตรงใช้ได้แม้ยังไม่อัปเดตเมนู ทดสอบบันทึกจริงบน iPhone หลังได้รับอนุญาตให้เขียนข้อมูลจริงเท่านั้น ดู [คู่มือตั้งค่า](ios-shortcut-setup.md)
+
+**ระวังเมื่ออัปเดตเมนูบอตเดิม** คำสั่ง `pnpm bot:register` ตั้ง webhook ซ้ำด้วย `WEBHOOK_SECRET` จาก `.dev.vars` หากต้องการเพิ่มเฉพาะคำสั่ง ให้ใช้ `setMyCommands` โดยรักษาคำสั่งเดิม แล้วตรวจด้วย `getMyCommands` และ `pnpm bot:status` ใช้ `pnpm bot:register` เฉพาะเมื่อได้รับอนุญาตให้ตั้ง webhook และยืนยันแล้วว่าบอตกับ secret ตรงกับ Worker หาก Worker ตอบ 403 เมื่อใช้ secret ในเครื่อง ให้คง webhook เดิมไว้จนกว่าจะตรวจสอบค่าได้
 
 ### ปิดและย้อนกลับโดยรักษาข้อมูล
 
