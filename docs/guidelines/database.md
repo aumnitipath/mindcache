@@ -1,0 +1,61 @@
+# Cloudflare D1 และการรักษาข้อมูล
+
+## จุดประสงค์
+
+ให้ตรวจผลกระทบของการเขียนและ upgrade จาก schema ที่มีจริง
+
+## ปัจจุบัน
+
+อ่าน SQL ตามเลขนำหน้า ตารางด้านล่างสรุปหน้าที่และดัชนีที่ตั้งชื่อไว้ นอกเหนือจาก PK และ UNIQUE ในตาราง
+
+| Migration | ตารางและหน้าที่ | Index |
+| --- | --- | --- |
+| [0001](../../migrations/0001_core.sql) | folders ลำดับชั้น, bookmarks รายการและถังขยะ, tags และ bookmark_tags ความสัมพันธ์หลายต่อหลาย | folder_path, stamp_lookup, recent, unread, saved, folder_items, favorites, by_tag |
+| 0001 | processed_updates กัน update ซ้ำ, settings สิทธิ์และบทสนทนา, jobs คิวพร้อม lease | due_jobs |
+| 0001 | ai_usage จองงบ, ai_cache ผลตาม hash, suggestions ข้อเสนอตาม version | ai_day, ai_month |
+| [0002](../../migrations/0002_automation.sql) | reminders นัดเตือน, feeds แหล่ง RSS/Atom, feed_items กันข่าวซ้ำ, delivery_log สถานะราย occurrence เพิ่มวันหมดอายุและสถานะลิงก์ใน bookmarks และค่าระบบอัตโนมัติใน settings | expiry, reminders_due, feeds_due, deliveries_recent |
+| [0003](../../migrations/0003_app.sql) | sessions สิทธิ์เข้าแอป, opens ประวัติเปิด, previews digest ก่อน import | session_expiry, opened_at |
+| [0004](../../migrations/0004_shortcut.sql) | shortcut_tokens เก็บ hash, scope, อายุและการถอนสิทธิ์ เพิ่ม capture_source และ original_content ใน bookmarks | shortcut_active เฉพาะ revoked_at IS NULL |
+
+เส้นแสดง FK ที่ประกาศจริง ตารางอื่นผูกด้วยเงื่อนไขในโค้ด ไม่มี FK ไปตารางผู้ใช้
+
+```mermaid
+erDiagram
+    folders o|--o{ folders : parent_id
+    folders ||--o{ bookmarks : folder_id
+    folders o|--o{ feeds : folder_id
+    bookmarks o|--o{ bookmark_tags : bookmark_id
+    tags o|--o{ bookmark_tags : tag_id
+    bookmarks ||--o| suggestions : bookmark_id
+    bookmarks o|--o{ reminders : bookmark_id
+    bookmarks o|--o{ opens : bookmark_id
+    feeds o|--o{ feed_items : feed_id
+```
+
+เมื่อ DELETE จริง FK ฝั่ง bookmark_tags.bookmark_id, suggestions, reminders, opens และ feed_items.feed_id มี ON DELETE CASCADE การตั้ง deleted_at ไม่กระตุ้น cascade
+
+## ข้อกำหนด
+
+ใช้ [sql](../../api/db.ts) กับ bind และ owner ทุกครั้งที่อ่านเขียนข้อมูลเจ้าของ รักษา UNIQUE(owner_id,canonical_url) รวมรายการในถังขยะ และ key ของข้อความจาก [storageKey](../../api/bookmarks.ts) ตรวจ version ใน WHERE และผลเขียนก่อนรายงานสำเร็จ
+
+จัด statement ที่ต้องสำเร็จพร้อมกันใน DB.batch เดียว ความผิดพลาด SQL ย้อนชุดนั้นได้ แต่ UPDATE ที่ไม่พบแถวอาจสำเร็จโดยไม่แก้ข้อมูล ต้องผูกเงื่อนไข statement ถัดไปด้วย การอ่านก่อน batch และการส่ง Telegram อยู่คนละขอบเขต
+
+เพิ่มไฟล์ NNNN_description.sql เลขถัดไป ให้โค้ดเดิมอ่านข้อมูลใหม่ได้ ใช้ค่าเริ่มต้นที่รักษาแถวเดิม ทดสอบฐานว่างและอัปเกรดสำเนา local พร้อมซ้อม [กู้คืน](../RESTORE.md) แยกฐาน JSON รายการไม่ครอบคลุม session คิวและประวัติงบ
+
+## ข้อเสนอแนะ
+
+### ข้อเสนอ V2 ที่ยังไม่มีใน schema
+
+แผนเสนอ library_revision, export_runs และ export_parts เพื่อควบคุมชุดส่งออก รวมถึง title_locked, folder_locked และ bot_contexts ส่วน capture_devices และ capture_receipts ขึ้นกับ adapter ในอนาคต เลข 0004_export ชนกับ 0004_shortcut ให้จัดเลขใหม่ทั้งลำดับเมื่อได้รับงาน ประเมินการใช้ shortcut_tokens เดิมก่อนเพิ่มตาราง
+
+ทบทวน TTL ของ session และ preview ที่ scheduled ล้างอยู่แล้ว แยกอายุข้อมูลส่วนตัวจากระยะที่ต้องเก็บ dedup และยอด ai_usage สะสม
+
+## ข้อห้าม
+
+ห้ามเขียนทับ migration ที่ใช้แล้ว เปลี่ยน canonical ทั้งฐาน ล้างประวัติงบ หรือนำ backup เก่าทับฐานจริง
+
+## ตรวจรับ
+
+- [ ] เทียบจำนวน ID ค่า version และความสัมพันธ์ก่อนและหลัง upgrade
+- [ ] ตรวจ foreign_key_check และจำลอง batch ล้มกลางทาง
+- [ ] ทดสอบโค้ดเก่ากับ schema ใหม่และซ้อม restore บนสำเนา
