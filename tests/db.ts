@@ -9,7 +9,7 @@ export async function migrate(DB: D1Database, files: string[]) {
 	for (const file of files)
 		await DB.batch(
 			readFileSync("migrations/" + file, "utf8")
-				.split(";")
+				.split(/;(?!\s*END\s*;)/i)
 				.filter((x) => x.trim())
 				.map((x) => DB.prepare(x)),
 		);
