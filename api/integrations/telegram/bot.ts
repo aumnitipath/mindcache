@@ -18,13 +18,19 @@ import {
 	tags,
 	type Filter,
 } from "../../modules/bookmarks/queries";
-import { card } from "./card";
+import { card, displayText } from "./card";
 import { beginEdit, cancelContexts, readContext, remember } from "./contexts";
 import { type Env, job, owner, settings, sql } from "../../database/db";
-import { Invalid, str, valid } from "../../../shared/validation";
+import { Invalid, positive, str, valid } from "../../../shared/validation";
 import { parse, type Message } from "../../url";
 import { manageShortcut } from "../../modules/shortcut/save";
-import { button as btn, Delivery, type SendBot } from "./transport";
+import {
+	button as btn,
+	Delivery,
+	isCallbackData,
+	type SendBot,
+	truncate,
+} from "./transport";
 type Update = {
 	update_id: number;
 	message?: Message;
@@ -43,7 +49,7 @@ async function page(e: Env, send: SendBot, f: Filter, number = 1) {
 	if (!rows.length) return send("ไม่พบรายการ");
 	const keys = rows.map((r) => [
 		btn(
-			"#" + r.id + " " + r.title.slice(0, 45),
+			"#" + r.id + " " + truncate(displayText(r.title), 45),
 			"show:" + r.id + ":" + r.version,
 		),
 	]);
@@ -63,7 +69,9 @@ async function callback(
 	update: number,
 ) {
 	await send("", undefined, q.id).catch(() => {});
-	const [action, key, v] = String(q.data).split(":");
+	valid(isCallbackData(q.data));
+	const [action, key, v, extra] = q.data.split(":");
+	valid(extra === undefined);
 	if (action === "enable") {
 		valid(key && v === undefined);
 		const consent = await readContext(e, "consent", key);
@@ -82,6 +90,8 @@ async function callback(
 		await reject(e, key);
 		return send("ทิ้งคำแนะนำแล้ว");
 	}
+	const id = positive(Number(key)),
+		version = positive(Number(v));
 	if (
 		[
 			"snooze",
@@ -93,15 +103,28 @@ async function callback(
 			"destroy",
 		].includes(action)
 	)
-		return reminderButton(e, action, Number(key), Number(v), send);
-	const id = Number(key),
-		version = Number(v),
-		r = await get(e, id);
-	if (r.version !== version) return card(send, r, "ข้อมูลเปลี่ยนแล้ว กรุณาเลือกใหม่");
+		return reminderButton(e, action, id, version, send);
+	const r = await get(e, id);
+	const target = q.message?.message_id;
+	const messageId =
+		target && Number.isSafeInteger(target) && target > 0 ? target : undefined;
+	if (r.version !== version)
+		return card(send, r, "ข้อมูลเปลี่ยนแล้ว กรุณาเลือกใหม่", {
+			messageId: action === "show" ? undefined : messageId,
+		});
 	if (action === "show") return card(send, r);
 	if (action === "undo" && r.deleted_at)
-		return card(send, await edit(e, r, { deleted_at: null }));
+		return card(send, await edit(e, r, { deleted_at: null }), "กู้คืนแล้ว", {
+			messageId,
+		});
 	valid(!r.deleted_at);
+	if (action === "more" || action === "back")
+		return card(send, r, "", {
+			messageId,
+			menu: action,
+			showAI:
+				action === "more" && Boolean(r.original_url) && (await aiState(e)).enabled,
+		});
 	if (["folder", "tags", "note", "title"].includes(action)) {
 		await beginEdit(e, { action, id, version });
 		return send(
@@ -144,6 +167,8 @@ async function callback(
 					? { favorite: 1 - r.favorite }
 					: { is_read: 1 - r.is_read },
 		),
+		"",
+		{ messageId },
 	);
 }
 async function handle(
@@ -287,7 +312,7 @@ async function handle(
 		state && pending?.action ? state : undefined,
 	);
 	for (const { row, added } of saved)
-		await card(send, row, added ? "เพิ่มแล้ว" : "มีอยู่แล้ว");
+		await card(send, row, added ? "บันทึกแล้ว" : "มีอยู่แล้ว");
 	if (saved.length && p.skipped)
 		await send("ข้าม " + p.skipped + " ลิงก์ เกิน 5 รายการ");
 	if (saved.length && p.rejected)

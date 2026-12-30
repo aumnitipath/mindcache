@@ -1,5 +1,6 @@
 import { canonical, url } from "../shared/url";
 export type Message = {
+	message_id?: number;
 	text?: string;
 	caption?: string;
 	entities?: Entity[];

@@ -1,4 +1,5 @@
 import { type Env, owner } from "../../database/db";
+import { valid } from "../../../shared/validation";
 export type Button = {
 	text: string;
 	callback_data?: string;
@@ -10,14 +11,45 @@ export type SendBot = (
 	keys?: Button[][],
 	callback?: string,
 	file?: string,
+	edit?: { messageId: number; markupOnly?: boolean },
 ) => Promise<void>;
-export const button = (text: string, callback_data: string) => ({
-	text,
-	callback_data,
-});
+const encoder = new TextEncoder();
+const segmenter = new Intl.Segmenter("th", { granularity: "grapheme" });
+
+export function isCallbackData(value: unknown): value is string {
+	return (
+		typeof value === "string" &&
+		value.length > 0 &&
+		value.length <= 64 &&
+		encoder.encode(value).length <= 64
+	);
+}
+
+export function button(text: string, callback_data: string): Button {
+	valid(isCallbackData(callback_data));
+	return { text, callback_data };
+}
+
+export function truncate(text: string, max: number) {
+	if (text.length <= max) return text;
+	for (const { index, segment } of segmenter.segment(text)) {
+		if (index + segment.length >= max) return text.slice(0, index) + "…";
+	}
+	return text;
+}
+
 export class Delivery extends Error {}
 export function telegram(e: Env): SendBot {
-	return async (text, keys, callback, file) => {
+	return async (text, keys, callback, file, edit) => {
+		const method = callback
+			? "answerCallbackQuery"
+			: file
+				? "sendDocument"
+				: edit
+					? edit.markupOnly
+						? "editMessageReplyMarkup"
+						: "editMessageText"
+					: "sendMessage";
 		let body: BodyInit,
 			headers: Record<string, string> = {};
 		if (file) {
@@ -32,22 +64,18 @@ export function telegram(e: Env): SendBot {
 					? { callback_query_id: callback, text }
 					: {
 							chat_id: owner(e),
-							text: text.slice(0, 4096),
-							link_preview_options: { is_disabled: true },
+							message_id: edit?.messageId,
+							text: edit?.markupOnly ? undefined : truncate(text, 4096),
+							link_preview_options: edit?.markupOnly
+								? undefined
+								: { is_disabled: true },
 							reply_markup: keys ? { inline_keyboard: keys } : undefined,
 						},
 			);
 		}
 		try {
 			const r = await fetch(
-				"https://api.telegram.org/bot" +
-					e.TELEGRAM_BOT_TOKEN +
-					"/" +
-					(callback
-						? "answerCallbackQuery"
-						: file
-							? "sendDocument"
-							: "sendMessage"),
+				"https://api.telegram.org/bot" + e.TELEGRAM_BOT_TOKEN + "/" + method,
 				{
 					body,
 					headers,
@@ -59,8 +87,23 @@ export function telegram(e: Env): SendBot {
 			const result = (await r.json()) as {
 				ok: boolean;
 				error_code: number;
+				description?: string;
 				parameters?: { retry_after: number };
 			};
+			if (edit && r.status === 400 && result.error_code === 400) {
+				const reason =
+					typeof result.description === "string"
+						? result.description.toLowerCase()
+						: "";
+				if (reason.startsWith("bad request: message is not modified")) return;
+				if (
+					[
+						"bad request: message to edit not found",
+						"bad request: message can't be edited",
+					].includes(reason)
+				)
+					throw new Delivery("uneditable");
+			}
 			if (!r.ok || !result.ok)
 				throw new Delivery(
 					result.error_code === 429

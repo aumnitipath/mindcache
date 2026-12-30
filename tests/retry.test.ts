@@ -190,7 +190,7 @@ test("Facebook share after folder and favorite saves once and exits the stale ed
 		entities: [{ type: "url", offset: 0, length: text.length }],
 	};
 	await msg(4, message);
-	assert.match(replies.at(-1) ?? "", /^เพิ่มแล้ว/);
+	assert.match(replies.at(-1) ?? "", /^บันทึกแล้ว/);
 	await msg(4, message);
 	await msg(5, message);
 	assert.match(replies.at(-1) ?? "", /^มีอยู่แล้ว/);
