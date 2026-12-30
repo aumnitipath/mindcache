@@ -15,19 +15,25 @@ export function BulkBar({
 	return (
 		<div className="bulk">
 			<span>เลือก {chosen.length}</span>
-			<select
-				aria-label="ย้ายไป"
-				value=""
-				onChange={(e) => patch(chosen, { folder_id: Number(e.target.value) })}
-			>
-				<option value="" disabled>
-					ย้ายไป
-				</option>
-				{options}
-			</select>
-			<button type="button" onClick={() => patch(chosen, { is_read: 1 })}>
-				อ่านแล้ว
-			</button>
+			{view !== "trash" && (
+				<>
+					<select
+						aria-label="ย้ายไป"
+						value=""
+						onChange={(e) =>
+							patch(chosen, { folder_id: Number(e.target.value) })
+						}
+					>
+						<option value="" disabled>
+							ย้ายไป
+						</option>
+						{options}
+					</select>
+					<button type="button" onClick={() => patch(chosen, { is_read: 1 })}>
+						อ่านแล้ว
+					</button>
+				</>
+			)}
 			<button
 				type="button"
 				onClick={() =>

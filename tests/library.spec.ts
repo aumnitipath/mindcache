@@ -239,7 +239,8 @@ async function fixture(
 				const folder = url.searchParams.get("folder");
 				const matches = rows.filter(
 					(row) =>
-						!row.deleted_at &&
+						(row.deleted_at !== null) ===
+							(url.searchParams.get("view") === "trash") &&
 						row.title.includes(query) &&
 						(!folder || row.folder_id === Number(folder)),
 				);
@@ -687,5 +688,39 @@ test("A1 · enforce the UTF-8 import limit on the entire download", async ({
 	await download.click();
 	await expect(page.getByText(/16 MB.*\/export/)).toBeVisible();
 	expect(received).toEqual(["mindcache.json"]);
+	expect(unexpected).toEqual([]);
+});
+
+test("A2 · trash offers only bulk restore and sends the entire selection", async ({
+	page,
+	isMobile,
+}) => {
+	const { rows, bulk, unexpected } = await fixture(page);
+	rows[0].deleted_at = rows[1].deleted_at = now.valueOf();
+	if (isMobile)
+		await page.getByRole("button", { name: "เมนู", exact: true }).click();
+	await page.getByRole("button", { name: "ถังขยะ", exact: true }).click();
+	const select = page.getByRole("checkbox");
+	await expect(select).toHaveCount(2);
+	await select.first().check();
+	await select.last().check();
+	const bar = page.locator(".bulk");
+	await expect(bar.getByText("เลือก 2", { exact: true })).toBeVisible();
+	await expect(bar.getByRole("combobox", { name: "ย้ายไป" })).toHaveCount(0);
+	await expect(
+		bar.getByRole("button", { name: "อ่านแล้ว", exact: true }),
+	).toHaveCount(0);
+	await bar.getByRole("button", { name: "กู้คืน", exact: true }).click();
+	await expect(select).toHaveCount(0);
+	expect(bulk).toEqual([
+		{
+			items: [
+				{ id: 1, version: 1 },
+				{ id: 2, version: 1 },
+			],
+			patch: { deleted_at: null },
+		},
+	]);
+	expect(rows.slice(0, 2).map((r) => r.deleted_at)).toEqual([null, null]);
 	expect(unexpected).toEqual([]);
 });

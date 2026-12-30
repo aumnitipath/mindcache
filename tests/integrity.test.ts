@@ -218,3 +218,22 @@ test("A3 legacy Worker edits between upgrade and rollout survive metadata", asyn
 	assert.equal((await get(e, 1)).title, "ตั้งเอง");
 	assert.equal((await get(e, 2)).folder_id, other);
 });
+
+test("A2 bulk neither moves nor marks deleted or mixed selections as read", async () => {
+	const { e, request } = await library(2);
+	const target = await ensureFolder(e, ["ปลายทาง"]);
+	await sql(e, "UPDATE bookmarks SET deleted_at=12345 WHERE id=1").run();
+	const rows = await list(e, { view: "all" });
+	assert.equal(rows.length, 2);
+	const items = rows.map(({ id, version }) => ({ id, version }));
+	for (const selected of [items.filter((item) => item.id === 1), items]) {
+		for (const patch of [{ is_read: 1 }, { folder_id: target }]) {
+			const response = await request("bookmarks/bulk", {
+				items: selected,
+				patch,
+			});
+			assert.equal(response.status, 409);
+			assert.deepEqual(await list(e, { view: "all" }), rows);
+		}
+	}
+});
