@@ -174,6 +174,21 @@ test("capture uses the browser session and rejects revocation during upload", as
 	assert.equal(await sql(e, "SELECT count(*) n FROM bookmarks").first("n"), 0);
 });
 
+test("capture saves URLs excluded by the fetch policy without queuing metadata", async () => {
+	const { e, request } = await library();
+	e.FETCH_ALLOWLIST = "example.org";
+	for (const link of [
+		"https://example.net/read",
+		"http://example.org/post",
+		url + "?token=fixture",
+		url + "#section",
+	]) {
+		assert.equal((await request("bookmarks", { url: link })).status, 201);
+	}
+	assert.equal(await sql(e, "SELECT count(*) n FROM bookmarks").first("n"), 4);
+	assert.equal(await sql(e, "SELECT count(*) n FROM jobs").first("n"), 0);
+});
+
 test("capture locks an explicit nested folder, queues metadata once only when enabled", async () => {
 	const { e, request } = await library();
 	e.FETCH_ALLOWLIST = "example.org";

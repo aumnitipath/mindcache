@@ -1,5 +1,6 @@
 import { suggestionGuard } from "../ai/guard";
 import { activeShortcut, type Env, hash, owner, sql } from "../../database/db";
+import { permitted } from "../../fetch";
 import { Invalid, str, valid, positive } from "../../../shared/validation";
 import { rule, type parse } from "../../url";
 import { url } from "../../../shared/url";
@@ -56,6 +57,20 @@ type Entry =
 	| { kind: "capture"; digest: string; folderId?: number }
 	| { kind: "import"; feedFolder?: number };
 
+function shouldQueueMetadata(e: Env, kind: Entry["kind"], raw: string) {
+	if (!raw || kind === "import") return false;
+	if (kind === "telegram") return true;
+	if (e.LOCAL_ONLY === "true" || !e.FETCH_ALLOWLIST?.trim()) return false;
+	if (kind === "shortcut") return true;
+	try {
+		permitted(raw, e.FETCH_ALLOWLIST);
+		return true;
+	} catch {
+		// A capture can be saved even when its URL cannot be fetched.
+		return false;
+	}
+}
+
 async function insert(e: Env, items: Item[], entry: Entry) {
 	const nonce = crypto.randomUUID(),
 		o = owner(e);
@@ -63,11 +78,6 @@ async function insert(e: Env, items: Item[], entry: Entry) {
 	const { update, lease, pendingEdit } = entry.kind === "telegram" ? entry : {};
 	const capture = entry.kind === "capture";
 	const folderId = capture ? entry.folderId : undefined;
-	const metadata =
-		entry.kind === "telegram" ||
-		(entry.kind !== "import" &&
-			e.LOCAL_ONLY !== "true" &&
-			e.FETCH_ALLOWLIST?.trim());
 	// Recheck credentials after streaming the request, inside the transaction.
 	let writeGate = "1";
 	const writeArgs: (number | string)[] = [];
@@ -195,7 +205,7 @@ ON CONFLICT(owner_id,canonical_url) DO NOTHING`,
 				),
 			);
 		if (i.tags.length) batch.push(...tagStatements(e, stamp, i.tags));
-		if (metadata && i.original_url)
+		if (shouldQueueMetadata(e, entry.kind, i.original_url))
 			batch.push(
 				sql(
 					e,
