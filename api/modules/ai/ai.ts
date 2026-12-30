@@ -4,6 +4,7 @@ import { categories } from "../../url";
 import { edit } from "../bookmarks/writes";
 import { get } from "../bookmarks/queries";
 import { ensureFolder } from "../folders/tree";
+import { suggestionGuard } from "./guard";
 import {
 	invoke,
 	type Provider,
@@ -46,7 +47,20 @@ function ready(e: Env, now: number) {
 			e.OPENAI_STOP_AT.replace("Z", ".000Z")
 	);
 }
-export async function aiCommand(
+export async function aiState(e: Env, now = Date.now()) {
+	const state = await settings(e);
+	const available = ready(e, now) && remote(e);
+	const enabled =
+		available && state?.provider === e.AI_PROVIDER && !!state.enabled;
+	return {
+		enabled,
+		auto: enabled && !!state?.auto,
+		available,
+		reason: state?.reason,
+	};
+}
+
+export async function aiReport(
 	e: Env,
 	cmd: string,
 	now = Date.now(),
@@ -73,6 +87,16 @@ export async function aiCommand(
 				"UPDATE jobs SET state='cancelled' WHERE owner_id=? AND kind='ai' AND state='pending'",
 				o,
 			),
+			sql(
+				e,
+				"DELETE FROM suggestions WHERE bookmark_id IN (SELECT id FROM bookmarks WHERE owner_id=?)",
+				o,
+			),
+			sql(
+				e,
+				"DELETE FROM bot_contexts WHERE owner_id=? AND purpose IN ('consent','suggestion')",
+				o,
+			),
 		]);
 	}
 	if (cmd === "on" && ready(e, now) && remote(e))
@@ -87,12 +111,13 @@ export async function aiCommand(
 	if (cmd === "auto on" || cmd === "auto off")
 		await sql(
 			e,
-			"UPDATE settings SET auto=? WHERE owner_id=? AND provider=? AND enabled=1",
+			"UPDATE settings SET epoch=epoch+iif(auto=1 AND ?=0,1,0),auto=? WHERE owner_id=? AND provider=? AND enabled=1",
+			Number(cmd === "auto on"),
 			Number(cmd === "auto on"),
 			o,
 			p,
 		).run();
-	const s = await settings(e),
+	const state = await aiState(e, now),
 		{ day, month } = dates(now);
 	const u = await sql(
 		e,
@@ -101,22 +126,28 @@ export async function aiCommand(
 		month,
 		o,
 	).first<{ calls: number; total: number; monthly: number }>();
-	const enabled = !!s?.enabled && ready(e, now) && remote(e);
-	return [
+	const ai = [
 		p,
-		"enabled=" + enabled,
-		"auto=" + !!(enabled && s?.auto),
+		"enabled=" + state.enabled,
+		"auto=" + state.auto,
 		"วันนี้ " + (u?.calls || 0) + " ครั้ง",
 		"ประมาณในแอป USD เดือน " +
 			(u?.monthly || 0) / 1e9 +
 			" สะสม " +
 			(u?.total || 0) / 1e9,
-		s?.reason ||
-			(!ready(e, now) || !remote(e)
-				? "ตรวจ provider, binding, ราคา, วันหยุด และงบ"
-				: "พร้อม"),
+		state.reason ||
+			(!state.available ? "ตรวจ provider, binding, ราคา, วันหยุด และงบ" : "พร้อม"),
 		"AI ส่งเฉพาะชื่อและคำอธิบายเว็บสาธารณะไปผู้ให้บริการ คำขอที่ส่งแล้วอาจมีค่าใช้จ่าย",
 	].join("\n");
+	return { ai, aiState: state };
+}
+export async function aiCommand(
+	e: Env,
+	cmd: string,
+	now = Date.now(),
+	epoch?: number,
+) {
+	return (await aiReport(e, cmd, now, epoch)).ai;
 }
 type Suggestion = { category: string; tags: string[]; summary_th: string };
 function validate(v: Suggestion) {
@@ -140,6 +171,8 @@ export async function queueAI(e: Env, key: string, id: number, auto: boolean) {
 	if (
 		state?.enabled &&
 		state.provider === e.AI_PROVIDER &&
+		ready(e, Date.now()) &&
+		remote(e) &&
 		(!auto || state.auto)
 	)
 		await job(e, key, "ai", {
@@ -160,9 +193,18 @@ export async function suggest(
 ) {
 	const o = owner(e),
 		p = e.AI_PROVIDER,
+		model = e.AI_MODEL,
 		s = await settings(e);
 	const reason = async (msg: string) => {
-		await sql(e, "UPDATE settings SET reason=? WHERE owner_id=?", msg, o).run();
+		if (s)
+			await sql(
+				e,
+				"UPDATE settings SET reason=? WHERE owner_id=? AND provider=? AND epoch=?",
+				msg,
+				o,
+				s.provider,
+				s.epoch,
+			).run();
 		return null;
 	};
 	if (
@@ -191,9 +233,7 @@ export async function suggest(
 		)
 	)
 		return reason("ข้ามข้อมูลที่อาจเป็นส่วนตัว");
-	const digest = await hash(
-		JSON.stringify([input, p, e.AI_MODEL, promptVersion]),
-	);
+	const digest = await hash(JSON.stringify([input, p, model, promptVersion]));
 	const cached = await sql(
 		e,
 		"SELECT result FROM ai_cache WHERE owner_id=? AND hash=?",
@@ -213,7 +253,7 @@ export async function suggest(
 		// One INSERT evaluates both caps, daily count and current consent under D1's write lock.
 		const reserved = await sql(
 			e,
-			"INSERT OR IGNORE INTO ai_usage SELECT ?,?,?,?,?,'reserved' WHERE EXISTS(SELECT 1 FROM settings WHERE owner_id=? AND provider=? AND epoch=? AND enabled=1 AND (auto=1 OR ?=0)) AND (SELECT count(*) FROM ai_usage WHERE owner_id=? AND day=?)<? AND (SELECT coalesce(sum(cost),0) FROM ai_usage WHERE owner_id=? AND month=?)<=? AND (SELECT coalesce(sum(cost),0) FROM ai_usage WHERE owner_id=?)<=?",
+			"INSERT OR IGNORE INTO ai_usage SELECT ?,?,?,?,?,'reserved' WHERE EXISTS(SELECT 1 FROM settings JOIN bookmarks b USING(owner_id) WHERE owner_id=? AND provider=? AND epoch=? AND enabled=1 AND (auto=1 OR ?=0) AND b.id=? AND b.version=? AND b.deleted_at IS NULL) AND (SELECT count(*) FROM ai_usage WHERE owner_id=? AND day=?)<? AND (SELECT coalesce(sum(cost),0) FROM ai_usage WHERE owner_id=? AND month=?)<=? AND (SELECT coalesce(sum(cost),0) FROM ai_usage WHERE owner_id=?)<=?",
 			key,
 			o,
 			day,
@@ -223,6 +263,8 @@ export async function suggest(
 			p,
 			s.epoch,
 			Number(auto),
+			id,
+			b.version,
 			o,
 			day,
 			Number(e.AI_DAILY_CALLS),
@@ -235,13 +277,27 @@ export async function suggest(
 			open ? money(e.OPENAI_TOTAL_CAP_USD) - ceiling : Number.MAX_SAFE_INTEGER,
 		).run();
 		if (!reserved.meta.changes) return reason("ถึงเพดานหรือคำขอซ้ำ");
-		const last = await settings(e);
+		const last = await sql(
+			e,
+			`SELECT enabled,provider,epoch,auto FROM settings JOIN bookmarks b USING(owner_id)
+			 WHERE owner_id=? AND b.id=? AND b.version=? AND b.deleted_at IS NULL`,
+			o,
+			id,
+			b.version,
+		).first<{
+			enabled: number;
+			provider: string;
+			epoch: number;
+			auto: number;
+		}>();
 		const dispatched = provider === invoke ? Date.now() : now;
 		if (
 			!last?.enabled ||
 			last.provider !== p ||
 			last.epoch !== s.epoch ||
 			(auto && !last.auto) ||
+			p !== e.AI_PROVIDER ||
+			model !== e.AI_MODEL ||
 			dates(dispatched).day !== day ||
 			!ready(e, dispatched) ||
 			!remote(e)
@@ -266,19 +322,13 @@ export async function suggest(
 					: 0;
 				await sql(
 					e,
-					"UPDATE ai_usage SET status='done',cost=? WHERE request_id=?",
+					"UPDATE ai_usage SET status='done',cost=? WHERE request_id=? AND owner_id=?",
 					actual,
 					key,
+					o,
 				).run();
 			}
 			result = validate(JSON.parse(out.text));
-			await sql(
-				e,
-				"INSERT OR IGNORE INTO ai_cache VALUES(?,?,?)",
-				o,
-				digest,
-				JSON.stringify(result),
-			).run();
 		} catch (err) {
 			const code = err instanceof Error ? err.message : "";
 			return reason(
@@ -292,35 +342,139 @@ export async function suggest(
 			clearTimeout(timer);
 		}
 	}
-	await sql(
-		e,
-		"INSERT OR REPLACE INTO suggestions VALUES(?,?,?)",
-		id,
-		b.version,
-		JSON.stringify(result),
-	).run();
-	return { result, version: b.version };
+	const finished = provider === invoke ? Date.now() : now;
+	if (
+		p !== e.AI_PROVIDER ||
+		model !== e.AI_MODEL ||
+		!ready(e, finished) ||
+		!remote(e)
+	)
+		return null;
+	const ref = crypto.randomUUID();
+	const encoded = JSON.stringify(result);
+	const gate = `EXISTS(
+		SELECT 1 FROM settings a JOIN bookmarks b USING(owner_id)
+		WHERE a.owner_id=? AND a.provider=? AND a.epoch=? AND a.enabled=1
+			AND (?=0 OR a.auto=1) AND b.id=? AND b.version=? AND b.deleted_at IS NULL
+	)`;
+	const args = [o, p, s.epoch, Number(auto), id, b.version];
+	const written = await e.DB.batch([
+		sql(
+			e,
+			`INSERT OR REPLACE INTO suggestions(bookmark_id,version,result) SELECT ?,?,? WHERE ${gate}`,
+			id,
+			b.version,
+			encoded,
+			...args,
+		),
+		sql(
+			e,
+			`DELETE FROM bot_contexts WHERE owner_id=? AND purpose='suggestion'
+			AND json_extract(payload,'$.id')=? AND ${gate}`,
+			o,
+			id,
+			...args,
+		),
+		sql(
+			e,
+			`INSERT INTO bot_contexts(owner_id,purpose,ref,payload,expires)
+			SELECT ?,'suggestion',?,?,? WHERE ${gate}`,
+			o,
+			ref,
+			JSON.stringify({
+				id,
+				version: b.version,
+				provider: p,
+				epoch: s.epoch,
+				auto,
+				result: encoded,
+			}),
+			Date.now() + 600000,
+			...args,
+		),
+		...(!cached
+			? [
+					sql(
+						e,
+						`INSERT OR IGNORE INTO ai_cache SELECT ?,?,? WHERE ${gate}`,
+						o,
+						digest,
+						encoded,
+						...args,
+					),
+				]
+			: []),
+	]);
+	return written[0].meta.changes ? { result, version: b.version, ref } : null;
 }
-export async function accept(e: Env, id: number, version: number) {
-	const current = await get(e, id);
-	valid(current.version === version && !current.deleted_at);
-	const data = await sql(
+
+export async function activeSuggestion(e: Env, ref: string) {
+	const now = Date.now();
+	if (!ready(e, now) || !remote(e)) return null;
+	return sql(
 		e,
-		"SELECT result FROM suggestions WHERE bookmark_id=? AND version=?",
-		id,
-		version,
-	).first<string>("result");
-	valid(data);
-	const v = validate(JSON.parse(data));
-	const folder = await ensureFolder(e, [v.category]);
+		`SELECT bookmarks.id,bookmarks.version,bookmarks.folder_locked,s.result
+		FROM bot_contexts c JOIN bookmarks ON bookmarks.owner_id=c.owner_id
+			AND bookmarks.id=json_extract(c.payload,'$.id')
+		JOIN suggestions s ON s.bookmark_id=bookmarks.id
+		WHERE c.owner_id=? AND c.purpose='suggestion' AND c.ref=?
+			AND bookmarks.deleted_at IS NULL AND ${suggestionGuard}`,
+		owner(e),
+		ref,
+		ref,
+		now,
+		e.AI_PROVIDER,
+	).first<{
+		id: number;
+		version: number;
+		folder_locked: number;
+		result: string;
+	}>();
+}
+
+export async function accept(e: Env, ref: string) {
+	const suggestion = await activeSuggestion(e, ref);
+	valid(suggestion);
+	const current = await get(e, suggestion.id);
+	valid(current.version === suggestion.version && !current.deleted_at);
+	const v = validate(JSON.parse(suggestion.result));
+	const folder = suggestion.folder_locked
+		? current.folder_id
+		: await ensureFolder(e, [v.category]);
 	return edit(
 		e,
 		current,
 		{
-			folder_id: current.source === "manual" ? current.folder_id : folder,
+			folder_id: folder,
 			tags: [...new Set([...current.tags, ...v.tags])].slice(0, 20),
 			summary: v.summary_th,
 		},
-		current.source === "manual" ? "manual" : "ai",
+		"ai",
+		undefined,
+		ref,
 	);
+}
+
+export async function reject(e: Env, ref: string) {
+	const now = Date.now();
+	valid(ready(e, now) && remote(e));
+	const o = owner(e);
+	const [removed] = await e.DB.batch([
+		sql(
+			e,
+			`DELETE FROM suggestions WHERE bookmark_id IN
+			(SELECT bookmarks.id FROM bookmarks WHERE owner_id=? AND deleted_at IS NULL AND ${suggestionGuard})`,
+			o,
+			ref,
+			now,
+			e.AI_PROVIDER,
+		),
+		sql(
+			e,
+			"DELETE FROM bot_contexts WHERE owner_id=? AND purpose='suggestion' AND ref=?",
+			o,
+			ref,
+		),
+	]);
+	valid(removed.meta.changes);
 }

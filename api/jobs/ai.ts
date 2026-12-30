@@ -1,7 +1,7 @@
 import type { Job } from "../database/db";
 import type { Env } from "../database/db";
 import { button, type SendBot } from "../integrations/telegram/transport";
-import { suggest } from "../modules/ai/ai";
+import { activeSuggestion, suggest } from "../modules/ai/ai";
 export async function aiJob(e: Env, j: Job, send: SendBot) {
 	const p = JSON.parse(j.payload);
 	const preview = await suggest(
@@ -17,8 +17,8 @@ export async function aiJob(e: Env, j: Job, send: SendBot) {
 		if (!p.auto) await send("ใช้กฎเดิม ดูเหตุผลที่ /ai status");
 		return;
 	}
-	const { result, version } = preview,
-		key = ":" + p.id + ":" + version;
+	const { result, ref } = preview;
+	if (!(await activeSuggestion(e, ref))) return;
 	return send(
 		"คำแนะนำจากข้อมูลหน้าเว็บ #" +
 			p.id +
@@ -28,6 +28,6 @@ export async function aiJob(e: Env, j: Job, send: SendBot) {
 			result.tags.join(" ") +
 			"\n" +
 			result.summary_th,
-		[[button("ยอมรับ", "accept" + key), button("ทิ้ง", "reject" + key)]],
+		[[button("ยอมรับ", "accept:" + ref), button("ทิ้ง", "reject:" + ref)]],
 	);
 }

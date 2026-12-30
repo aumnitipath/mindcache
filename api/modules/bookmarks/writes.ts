@@ -1,3 +1,4 @@
+import { suggestionGuard } from "../ai/guard";
 import { activeShortcut, type Env, hash, owner, sql } from "../../database/db";
 import { str, valid, positive } from "../../../shared/validation";
 import { rule, type parse } from "../../url";
@@ -293,8 +294,19 @@ export async function edit(
 	p: Patch,
 	source = "manual",
 	reply?: PendingEdit & { updateId: number; lease: string },
+	suggestionRef?: string,
 ) {
-	valid(p && Object.keys(p).length);
+	valid(p && typeof p === "object" && Object.keys(p).length);
+	const current = await get(e, r.id);
+	valid(current.version === positive(r.version));
+	const ai = source === "ai";
+	if (ai) valid(suggestionRef);
+	const tags = p.tags === undefined ? undefined : cleanTags(p.tags);
+	const changeTags =
+		tags !== undefined &&
+		(tags.length !== current.tags.length ||
+			tags.some((t) => !current.tags.includes(t)));
+
 	const fields = ["version=version+1", "stamp=?"],
 		stamp = crypto.randomUUID(),
 		args: unknown[] = [stamp];
@@ -311,6 +323,7 @@ export async function edit(
 				"summary",
 			].includes(k),
 		);
+		let normalized = v;
 		if (k === "folder_id") {
 			valid(
 				await sql(
@@ -323,25 +336,32 @@ export async function edit(
 		} else if (k === "favorite" || k === "is_read") valid(v === 1 || v === 0);
 		else if (k === "deleted_at") valid(v === null || positive(v));
 		else {
-			const value = str(v, k === "note" ? 1500 : 250);
-			valid(k !== "title" || value);
+			normalized = str(v, k === "note" ? 1500 : 250);
+			valid(k !== "title" || normalized);
 		}
-		fields.push(k + "=?");
-		args.push(v);
+		if (normalized === current[k as keyof Patch]) continue;
+		if (k === "folder_id" && ai)
+			fields.push("folder_id=iif(folder_locked=1,folder_id,?)");
+		else fields.push(k + "=?");
+		args.push(normalized);
+		if (k === "title" || k === "folder_id") {
+			fields.push((k === "title" ? "title" : "folder") + "_locked=1");
+		}
 	}
-	if (
-		p.title !== undefined ||
-		p.folder_id !== undefined ||
-		p.tags !== undefined
-	) {
-		fields.push("source=?");
-		args.push(source);
-	}
+	if (fields.length === 2 && !changeTags && !reply && !ai) return current;
+	if (ai) fields.push("source=iif(source='manual',source,'ai')");
+	else if (
+		fields.includes("title_locked=1") ||
+		fields.includes("folder_locked=1")
+	)
+		fields.push("source='manual'");
 	// A retried edit must never be reinterpreted as a new link after a partial write.
-	const guard = reply
-		? ` AND EXISTS(SELECT 1 FROM settings WHERE owner_id=? AND conversation=? AND ttl=?)
+	const guard = ai
+		? " AND deleted_at IS NULL AND " + suggestionGuard
+		: reply
+			? ` AND EXISTS(SELECT 1 FROM settings WHERE owner_id=? AND conversation=? AND ttl=?)
 AND EXISTS(SELECT 1 FROM processed_updates WHERE update_id=? AND nonce=?)`
-		: "";
+			: "";
 	const batch = [
 		sql(
 			e,
@@ -353,11 +373,31 @@ AND EXISTS(SELECT 1 FROM processed_updates WHERE update_id=? AND nonce=?)`
 			positive(r.id),
 			owner(e),
 			positive(r.version),
-			...(reply
-				? [owner(e), reply.conversation, reply.ttl, reply.updateId, reply.lease]
-				: []),
+			...(ai
+				? [suggestionRef, Date.now(), e.AI_PROVIDER]
+				: reply
+					? [
+							owner(e),
+							reply.conversation,
+							reply.ttl,
+							reply.updateId,
+							reply.lease,
+						]
+					: []),
 		),
-		...(p.tags !== undefined ? tagStatements(e, stamp, p.tags) : []),
+		...(changeTags ? tagStatements(e, stamp, tags) : []),
+		...(ai
+			? [
+					sql(
+						e,
+						"DELETE FROM bot_contexts WHERE owner_id=? AND purpose='suggestion' AND ref=? AND EXISTS(SELECT 1 FROM bookmarks WHERE owner_id=? AND stamp=?)",
+						owner(e),
+						suggestionRef,
+						owner(e),
+						stamp,
+					),
+				]
+			: []),
 	];
 	if (reply) {
 		const changed =

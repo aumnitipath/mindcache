@@ -2,17 +2,24 @@ import {
 	automation,
 	reminderButton,
 } from "../../modules/automation/automation";
-import { accept, aiCommand, queueAI } from "../../modules/ai/ai";
+import {
+	accept,
+	aiCommand,
+	aiState,
+	queueAI,
+	reject,
+} from "../../modules/ai/ai";
 import { edit, save } from "../../modules/bookmarks/writes";
 import { ensureFolder, folders } from "../../modules/folders/tree";
 import {
 	get,
-	list,
+	listPage,
 	stats,
 	tags,
 	type Filter,
 } from "../../modules/bookmarks/queries";
 import { card } from "./card";
+import { beginEdit, cancelContexts, readContext, remember } from "./contexts";
 import { type Env, job, owner, settings, sql } from "../../database/db";
 import { Invalid, str, valid } from "../../../shared/validation";
 import { parse, type Message } from "../../url";
@@ -30,17 +37,9 @@ type Update = {
 };
 const help =
 	"ส่งลิงก์ http/https ได้ครั้งละ 5 รายการ พร้อมโน้ตและ #แท็ก ระวังลิงก์ส่วนตัวและ URL ที่มีรหัสลับ\n/list /search คำ /folder /tags /fav /unread /random /stats /export /cancel\n/app /remind id YYYY-MM-DD HH:mm /reminders /digest on|off /rss add URL หมวด /rss list /rss remove id /check /expire id YYYY-MM-DD /trash /restore id /automation on|off|status\n/ai status | on | off | auto on | auto off\nAI จะส่งเฉพาะชื่อและคำอธิบายสาธารณะให้ผู้ให้บริการภายนอกเมื่อเปิด คำขอที่ส่งแล้วอาจมีค่าใช้จ่าย";
-async function conversation(e: Env, data: unknown) {
-	await sql(
-		e,
-		"INSERT INTO settings(owner_id,conversation,ttl) VALUES(?,?,?) ON CONFLICT(owner_id) DO UPDATE SET conversation=excluded.conversation,ttl=excluded.ttl",
-		owner(e),
-		JSON.stringify(data),
-		Date.now() + 600000,
-	).run();
-}
-async function page(e: Env, send: SendBot, f: Filter) {
-	const rows = await list(e, f);
+async function page(e: Env, send: SendBot, f: Filter, number = 1) {
+	// Only a legacy menu carries an offset; all new menus use a cursor.
+	const { items: rows, nextCursor } = await listPage(e, f);
 	if (!rows.length) return send("ไม่พบรายการ");
 	const keys = rows.map((r) => [
 		btn(
@@ -48,12 +47,14 @@ async function page(e: Env, send: SendBot, f: Filter) {
 			"show:" + r.id + ":" + r.version,
 		),
 	]);
-	if (rows.length === 10) {
-		const ref = crypto.randomUUID().slice(0, 10);
-		await conversation(e, { ref, filter: { ...f, page: (f.page ?? 1) + 1 } });
+	if (nextCursor) {
+		const ref = await remember(e, "page", {
+			filter: { ...f, page: undefined, cursor: nextCursor },
+			page: number + 1,
+		});
 		keys.push([btn("ถัดไป", "next:" + ref)]);
 	}
-	return send("บุ๊กมาร์ก · หน้า " + (f.page ?? 1), keys);
+	return send("บุ๊กมาร์ก · หน้า " + number, keys);
 }
 async function callback(
 	e: Env,
@@ -64,23 +65,22 @@ async function callback(
 	await send("", undefined, q.id).catch(() => {});
 	const [action, key, v] = String(q.data).split(":");
 	if (action === "enable") {
+		valid(key && v === undefined);
+		const consent = await readContext(e, "consent", key);
 		const state = await settings(e);
-		valid(state && state.ttl > Date.now());
-		const consent = JSON.parse(state.conversation);
-		valid(
-			consent?.ref === key &&
-				consent.provider === e.AI_PROVIDER &&
-				state.epoch === consent.epoch,
-		);
-		await conversation(e, null);
+		valid(consent.provider === e.AI_PROVIDER && state?.epoch === consent.epoch);
 		return send(await aiCommand(e, "on", Date.now(), consent.epoch));
 	}
 	if (action === "next") {
-		const state = await settings(e);
-		valid(state && state.ttl > Date.now());
-		const data = JSON.parse(state.conversation);
-		valid(data?.ref === key);
-		return page(e, send, data.filter);
+		valid(key && v === undefined);
+		const data = await readContext(e, "page", key);
+		return page(e, send, data.filter, data.page ?? data.filter.page);
+	}
+	if (action === "accept" || action === "reject") {
+		valid(key && v === undefined);
+		if (action === "accept") return card(send, await accept(e, key));
+		await reject(e, key);
+		return send("ทิ้งคำแนะนำแล้ว");
 	}
 	if (
 		[
@@ -103,7 +103,7 @@ async function callback(
 		return card(send, await edit(e, r, { deleted_at: null }));
 	valid(!r.deleted_at);
 	if (["folder", "tags", "note", "title"].includes(action)) {
-		await conversation(e, { action, id, version });
+		await beginEdit(e, { action, id, version });
 		return send(
 			"พิมพ์" +
 				(
@@ -128,20 +128,9 @@ async function callback(
 			],
 		]);
 	if (action === "ai") {
-		const status = await aiCommand(e, "status");
-		if (!status.includes("enabled=true")) return send(status);
+		if (!(await aiState(e)).enabled) return send(await aiCommand(e, "status"));
 		await queueAI(e, "ai:" + update, id, false);
 		return send("รอตรวจข้อมูลหน้าเว็บ");
-	}
-	if (action === "accept") return card(send, await accept(e, id, version));
-	if (action === "reject") {
-		await sql(
-			e,
-			"DELETE FROM suggestions WHERE bookmark_id=? AND version=?",
-			id,
-			version,
-		).run();
-		return send("ทิ้งคำแนะนำแล้ว");
 	}
 	valid(["confirm", "fav", "read"].includes(action));
 	return card(
@@ -184,16 +173,14 @@ async function handle(
 		case "/start":
 			return send(help + "\n/shortcut บันทึกจากแผ่นแชร์บน iPhone");
 		case "/cancel":
-			await conversation(e, null);
+			await cancelContexts(e);
 			return send("ยกเลิกแล้ว");
 		case "/ai":
 			if (arg === "on") {
 				const status = await aiCommand(e, "status");
 				const state = await settings(e);
 				valid(state);
-				const ref = crypto.randomUUID().slice(0, 12);
-				await conversation(e, {
-					ref,
+				const ref = await remember(e, "consent", {
 					provider: e.AI_PROVIDER,
 					epoch: state.epoch,
 				});

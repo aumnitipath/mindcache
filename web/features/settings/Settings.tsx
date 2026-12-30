@@ -4,15 +4,23 @@ import { api } from "../../services/client";
 import { exportData } from "./export";
 import type { readImport } from "./import";
 type Preview = ReturnType<typeof readImport> & { added: number };
+type SettingsResponse = {
+	ai: string;
+	aiState: { enabled: boolean; auto: boolean };
+};
 export function Settings({ changed }: { changed: () => void }) {
 	const [status, setStatus] = useState("กำลังโหลด…"),
+		[aiState, setAIState] = useState<SettingsResponse["aiState"]>(),
 		[preview, setPreview] = useState<Preview>(),
 		[message, setMessage] = useState(""),
 		[busy, setBusy] = useState(false),
 		[cursor, setCursor] = useState(0);
 	useEffect(() => {
-		api<{ ai: string }>("settings")
-			.then((v) => setStatus(v.ai))
+		api<SettingsResponse>("settings")
+			.then(({ ai, aiState }) => {
+				setStatus(ai);
+				setAIState(aiState);
+			})
 			.catch(() => setStatus("โหลดสถานะไม่ได้"));
 	}, []);
 	async function run(
@@ -144,16 +152,24 @@ export function Settings({ changed }: { changed: () => void }) {
 			</div>
 			<div className="panel">
 				<h2>ผู้ช่วย AI</h2>
+				{aiState && (
+					<p>
+						สถานะการทำงาน · {aiState.enabled ? "เปิด" : "ปิด"} · อัตโนมัติ{" "}
+						{aiState.auto ? "เปิด" : "ปิด"}
+					</p>
+				)}
 				<p className="whitespace-pre-line">{status}</p>
 				<button
 					type="button"
+					disabled={busy}
 					onClick={() =>
-						run(async () =>
-							setStatus(
-								(await api<{ ai: string }>("settings", "PATCH", { ai: "off" }))
-									.ai,
-							),
-						)
+						run(async () => {
+							const result = await api<SettingsResponse>("settings", "PATCH", {
+								ai: "off",
+							});
+							setStatus(result.ai);
+							setAIState(result.aiState);
+						}, "ปิด AI ไม่สำเร็จ กรุณาลองใหม่")
 					}
 				>
 					ปิด AI

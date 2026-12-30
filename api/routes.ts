@@ -1,7 +1,7 @@
 import { exportPage } from "./modules/bookmarks/export";
 import { api } from "./middleware/session";
 export { api };
-import { aiCommand } from "./modules/ai/ai";
+import { aiReport } from "./modules/ai/ai";
 import { backup } from "./modules/bookmarks/backup";
 import { edit, merge } from "./modules/bookmarks/writes";
 import { folders, addFolder, reparent } from "./modules/folders/tree";
@@ -145,10 +145,8 @@ api.get("/export", async (c) => {
 		throw err;
 	}
 });
-api.get("/settings", async (c) =>
-	c.json({ ai: await aiCommand(c.env, "status") }),
-);
+api.get("/settings", async (c) => c.json(await aiReport(c.env, "status")));
 api.patch("/settings", async (c) => {
 	valid((await body(c.req.raw)).ai === "off");
-	return c.json({ ai: await aiCommand(c.env, "off") });
+	return c.json(await aiReport(c.env, "off"));
 });

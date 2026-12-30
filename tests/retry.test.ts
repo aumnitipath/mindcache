@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fixture } from "./db";
 import { webhook } from "../api/integrations/telegram/bot";
-import { sql } from "../api/database/db";
+import { settings, sql } from "../api/database/db";
+import { save } from "../api/modules/bookmarks/writes";
 import { get, list } from "../api/modules/bookmarks/queries";
 import { Delivery } from "../api/integrations/telegram/transport";
 import type { Message } from "../api/url";
@@ -12,8 +13,10 @@ async function chatFixture() {
 	const chat = { id: 123, type: "private" },
 		from = { id: 123 };
 	const replies: string[] = [];
-	const send = async (text: string) => {
+	let buttons: string[] = [];
+	const send = async (text: string, keys?: { callback_data?: string }[][]) => {
 		if (text) replies.push(text);
+		buttons = keys?.flat().map((key) => key.callback_data ?? "") ?? [];
 	};
 	const msg = (update_id: number, content: Message) =>
 		webhook(e, { update_id, message: { ...content, chat, from } }, send);
@@ -32,8 +35,150 @@ async function chatFixture() {
 			send,
 		);
 	await msg(1, { text: "https://github.com/microsoft/TypeScript #dev" });
-	return { e, msg, click, replies };
+	return { e, msg, click, replies, buttons: () => buttons };
 }
+
+test("exactly ten items have no phantom next page", async () => {
+	const { e, msg, buttons } = await chatFixture();
+	await save(e, 2, {
+		urls: Array.from({ length: 9 }, (_, n) => "https://example.test/" + n),
+		note: "",
+		tags: [],
+		skipped: 0,
+	});
+	await msg(3, { text: "/list" });
+	assert.equal(buttons().length, 10);
+	assert.ok(buttons().every((button) => button.startsWith("show:")));
+});
+
+test("listing eleven bookmarks does not discard the pending note", async () => {
+	const { e, msg, click, buttons } = await chatFixture();
+	await save(e, 2, {
+		urls: Array.from({ length: 10 }, (_, n) => "https://example.test/" + n),
+		note: "",
+		tags: [],
+		skipped: 0,
+	});
+	await click(3, "note:1:1");
+	await msg(4, { text: "/list" });
+	assert.equal(buttons().length, 11);
+	await msg(5, { text: "อ่านต่อพรุ่งนี้" });
+	assert.equal((await get(e, 1)).note, "อ่านต่อพรุ่งนี้");
+});
+
+test("a legacy menu stays usable after an edit starts and continues with a cursor", async () => {
+	const { e, click, buttons, replies } = await chatFixture();
+	await save(e, 2, {
+		urls: Array.from({ length: 10 }, (_, n) => "https://example.test/" + n),
+		note: "",
+		tags: [],
+		skipped: 0,
+	});
+	await save(e, 3, {
+		urls: Array.from(
+			{ length: 10 },
+			(_, n) => "https://example.test/extra-" + n,
+		),
+		note: "",
+		tags: [],
+		skipped: 0,
+	});
+	await sql(
+		e,
+		"INSERT INTO settings(owner_id,conversation,ttl) VALUES(?,?,?)",
+		"123",
+		JSON.stringify({ ref: "legacy", filter: { view: "list", page: 2 } }),
+		Date.now() + 600000,
+	).run();
+	await click(4, "note:1:1");
+	await click(5, "next:legacy");
+	assert.equal(replies.at(-1), "บุ๊กมาร์ก · หน้า 2");
+	assert.deepEqual(
+		buttons().slice(0, -1),
+		Array.from({ length: 10 }, (_, i) => "show:" + (11 - i) + ":1"),
+	);
+	const next = buttons().at(-1) ?? "";
+	assert.match(next, /^next:/);
+	await click(6, next);
+	assert.equal(replies.at(-1), "บุ๊กมาร์ก · หน้า 3");
+	assert.deepEqual(buttons(), ["show:1:1"]);
+});
+
+test("two menus, consent and a pending note survive interleaved clicks and new captures", async () => {
+	const { e, msg, click, replies, buttons } = await chatFixture();
+	Object.assign(e, {
+		AI_LIVE: "true",
+		AI_PROVIDER: "cloudflare",
+		AI_MODEL: "@cf/aisingapore/gemma-sea-lion-v4-27b-it",
+		AI_DAILY_CALLS: "1",
+		AI: { run: async () => assert.fail() },
+	});
+	await save(e, 2, {
+		urls: Array.from({ length: 11 }, (_, n) => "https://example.test/" + n),
+		note: "",
+		tags: [],
+		skipped: 0,
+	});
+	await click(3, "note:1:1");
+	await msg(4, { text: "/list" });
+	const all = buttons().at(-1) ?? "";
+	assert.match(all, /^next:/);
+	await msg(5, { text: "/search example.test" });
+	const filtered = buttons().at(-1) ?? "";
+	assert.match(filtered, /^next:/);
+	await msg(6, { text: "/ai on" });
+	const consent = buttons()[0];
+	assert.match(consent, /^enable:/);
+	await click(7, consent.replace("enable:", "next:"));
+	assert.equal((await settings(e))?.enabled, 0);
+	await click(8, all);
+	assert.equal(replies.at(-1), "บุ๊กมาร์ก · หน้า 2");
+	assert.deepEqual(buttons(), ["show:2:1", "show:1:1"]);
+	await click(9, consent);
+	assert.equal((await settings(e))?.enabled, 1);
+	await click(10, consent);
+	assert.match(replies.at(-1) ?? "", /ข้อมูลไม่ถูกต้อง/);
+	const note = "แหล่งอ้างอิง https://other.test/reference";
+	await msg(11, { text: note });
+	await msg(11, { text: note });
+	assert.equal((await get(e, 1)).note, note);
+	assert.equal((await get(e, 1)).version, 2);
+	await msg(12, { text: "https://example.test/new" });
+	await click(13, filtered);
+	assert.deepEqual(buttons(), ["show:2:1"]);
+});
+
+test("cancel and expiry invalidate menu and consent references", async (t) => {
+	const { e, msg, click, replies, buttons } = await chatFixture();
+	const now = Date.parse("2027-01-01T08:00:00Z");
+	const clock = t.mock.method(Date, "now", () => now);
+	await save(e, 2, {
+		urls: Array.from({ length: 10 }, (_, n) => "https://example.test/" + n),
+		note: "",
+		tags: [],
+		skipped: 0,
+	});
+	await msg(3, { text: "/list" });
+	const menu = buttons().at(-1);
+	assert.ok(menu);
+	await msg(4, { text: "/ai on" });
+	const consent = buttons()[0];
+	await msg(5, { text: "/cancel" });
+	await click(6, menu);
+	assert.match(replies.at(-1) ?? "", /ข้อมูลไม่ถูกต้อง/);
+	await click(7, consent);
+	assert.match(replies.at(-1) ?? "", /ข้อมูลไม่ถูกต้อง/);
+	await msg(8, { text: "/list" });
+	const expiring = buttons().at(-1);
+	assert.ok(expiring);
+	await msg(9, { text: "/ai on" });
+	const expiringConsent = buttons()[0];
+	clock.mock.mockImplementation(() => now + 600000);
+	await click(10, expiring);
+	assert.match(replies.at(-1) ?? "", /ข้อมูลไม่ถูกต้อง/);
+	await click(11, expiringConsent);
+	assert.match(replies.at(-1) ?? "", /ข้อมูลไม่ถูกต้อง/);
+});
 
 test("Facebook share after folder and favorite saves once and exits the stale edit", async () => {
 	const { e, msg, click, replies } = await chatFixture();
