@@ -49,7 +49,21 @@
 - Snapshot ที่ stage สำหรับ commit โค้ดผ่าน build dry-run และ E2E ที่เกี่ยวข้อง 22/22
 - โค้ดและ regression tests อยู่ใน `2ef1562d8fc5d8582e5a4b7a6f6aa541e350503d` คู่มือและบันทึกตรวจรับอยู่ใน commit ถัดมา
 - สถานะ READY FOR HUMAN REVIEW หลังตรวจสำเนาจาก HEAD สุดท้าย ผลจริงและ SHA สุดท้ายอยู่ในรายงานส่งมอบ
-- อนุมัติรอบนี้ครอบคลุม local commits เท่านั้น จึงยังไม่มี Phase C PR URL, hosted CI หรือ merge SHA การเริ่ม Phase D ใช้การอนุมัติแยกตาม [Git workflow](guidelines/git-workflow.md)
+- [PR #3](https://github.com/aumnitipath/mindcache/pull/3) รวม Phase C จาก `d8461a8` เข้า develop ที่ `1fc7d601e2613a6d9499ec34dd5af4a5a4b2709d` แล้ว [CI ของ PR](https://github.com/aumnitipath/mindcache/actions/runs/52806245443) และ [CI หลัง merge](https://github.com/aumnitipath/mindcache/actions/runs/52807646389) ผ่าน เนื้อหาตรงกันทั้ง 147 ไฟล์
+
+### Phase C หลัง merge · ให้เห็นปุ่มเลิกทำเมื่อเลื่อนถึงท้ายหน้า
+
+สาขา `fix/v2-phase-c-undo` จาก develop `1fc7d60` แก้ใน `11f9f1e` พร้อม [เทสต์](../tests/library.spec.ts) และ [คู่มือ UI](guidelines/ui-design.md) รวม 4 ไฟล์ บันทึกผลแยกใน commit เอกสารสุดท้าย ดู SHA และผลตรวจ HEAD ในรายงานส่งมอบ
+
+- **FAILED ก่อนแก้** ชุดเดิมผ่าน 107/107 และ Playwright 52/52 แต่เทสต์ใหม่ล้มทั้งมือถือและเดสก์ท็อป (exit 1) เมื่อย้ายรายการท้ายหน้าลงถังขยะ ปุ่มเลิกทำอยู่เหนือส่วนที่มองเห็น การตรวจว่าปุ่มมีอยู่แล้วคลิกทันทีทำให้ Playwright เลื่อนไปหาเอง
+- **PASSED หลังแก้** แยกแถบเลิกทำออกจากพื้นที่เลื่อนใน [LibraryShell](../web/app/LibraryShell.tsx) และจัดแถวด้วย [CSS](../web/styles/style.css) ตรวจการเห็นเต็มปุ่มก่อนกดและยืนยันว่ากู้รายการเดิมได้ที่ version 3 ตรวจเพิ่มด้วยข้อมูลสมมติที่ 320, 430, 768 และ 844px พร้อม safe area 22px ผ่าน 4/4
+- **PASSED** code-reviewer ยืนยันว่าแก้ P3 แล้ว ไม่มีข้อค้าง ตรวจร่วมกับ test-verifier บน manifest SHA-256 `f66cda142823b1fe90f465bc7ab2c9b2557519d566482055ee09a02b2ba86d66` ผู้ทดสอบอิสระตรวจผลจากสำเนาของ Main และภาพทั้งสองขนาด เพราะ sandbox จำกัด IPC, loopback และ Chrome
+- **PASSED** คำสั่งต่อไปนี้จบด้วย exit 0 ในสำเนาแยก `pnpm check` 107/107 รวม upgrade และ recovery, `pnpm test:e2e` รวม build แบบ dry-run 54/54, release guards 6/6, D1 local 6 migrations รันซ้ำไม่มีค้าง, SQLite integrity และ FK ผ่าน, `pnpm smoke` 4 จุด และ `git diff --check` ตรวจซ้ำจาก staged snapshot ด้วย `pnpm build` และ Playwright ที่เกี่ยวข้อง 12/12
+- **NOT RUN** ยังไม่ได้ตรวจ Telegram บนอุปกรณ์จริง หรือรัน CI ของสาขาแก้ไข ยังไม่มี PR หรือ merge SHA สำหรับงานแก้ รอเจ้าของตรวจและอนุมัติ `APPROVE PR CURRENT` ตาม [Git workflow](guidelines/git-workflow.md) ก่อน push และเปิด PR ส่วน Phase D1 ต้องอนุมัติแยก
+
+**ร่าง PR · แสดงปุ่มเลิกทำหลังย้ายบุ๊กมาร์กลงถังขยะเมื่อเลื่อนถึงท้ายหน้า**
+
+จาก `fix/v2-phase-c-undo` เข้า `develop` แสดงแถบใต้คลังและเหนือเมนูมือถือโดยไม่บังรายการ ใช้การตรวจเวอร์ชันและสิทธิ์เดิม ไม่มี request เพิ่ม ไม่มีการเปลี่ยน API, schema, dependency หรือขั้นตอน deploy ผลทดสอบและรีวิวอยู่ด้านบน หากต้องย้อนให้คืนเฉพาะหน้าเว็บรุ่นก่อนแก้ ข้อมูลและเวอร์ชันในฐานยังใช้ได้
 
 ## Phase B · Telegram Bot Redesign
 

@@ -259,31 +259,6 @@ export function LibraryShell() {
 						</button>
 					</div>
 				)}
-				{undoItems.length > 0 && (
-					<div className="notice">
-						<span role="status">ย้าย {undoItems.length} รายการลงถังขยะแล้ว</span>
-						<button
-							type="button"
-							disabled={busy}
-							onClick={() =>
-								void undo().then((restored) => {
-									if (restored) setNotice("กู้คืนแล้ว");
-								})
-							}
-						>
-							<Undo2 aria-hidden="true" />
-							เลิกทำ
-						</button>
-						<button
-							type="button"
-							className="icon"
-							aria-label="ปิดการแจ้งเตือน"
-							onClick={dismissUndo}
-						>
-							<X aria-hidden="true" />
-						</button>
-					</div>
-				)}
 				{notice && (
 					<p role="status" className="feedback">
 						{notice}
@@ -356,6 +331,31 @@ export function LibraryShell() {
 					</>
 				)}
 			</main>
+			{undoItems.length > 0 && (
+				<div className="notice">
+					<span role="status">ย้าย {undoItems.length} รายการลงถังขยะแล้ว</span>
+					<button
+						type="button"
+						disabled={busy}
+						onClick={() =>
+							void undo().then((restored) => {
+								if (restored) setNotice("กู้คืนแล้ว");
+							})
+						}
+					>
+						<Undo2 aria-hidden="true" />
+						เลิกทำ
+					</button>
+					<button
+						type="button"
+						className="icon"
+						aria-label="ปิดการแจ้งเตือน"
+						onClick={dismissUndo}
+					>
+						<X aria-hidden="true" />
+					</button>
+				</div>
+			)}
 			<BottomNav
 				view={view}
 				go={go}
