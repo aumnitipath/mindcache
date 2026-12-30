@@ -35,7 +35,6 @@ const pages = [
 export function LibraryShell() {
 	const [view, setView] = useState("library"),
 		[query, setQuery] = useState(""),
-		[page, setPage] = useState(1),
 		[selected, setSelected] = useState<number[]>([]),
 		[grid, setGrid] = useState(true),
 		[menu, setMenu] = useState(false);
@@ -43,13 +42,13 @@ export function LibraryShell() {
 		[error, setError] = useState(""),
 		[revision, refresh] = useState(0);
 	const search = useRef<HTMLInputElement>(null);
+	const saving = useRef(false);
 	const reload = () => refresh((n) => n + 1);
 	function go(key: string) {
 		setView(key);
 		setQuery("");
 		setMenu(false);
-		setPage(1);
-		setSelected([]);
+		resetPage();
 	}
 	useEffect(() => {
 		const keys = (e: KeyboardEvent) => {
@@ -67,9 +66,19 @@ export function LibraryShell() {
 		document.addEventListener("keydown", keys);
 		return () => document.removeEventListener("keydown", keys);
 	}, []);
-	const { rows, folders, folder, tags, stats, loading } = useLibraryData({
-		view,
+	const {
+		rows,
+		folders,
+		folder,
+		tags,
+		stats,
+		loading,
 		page,
+		hasMore,
+		changePage,
+		resetPage,
+	} = useLibraryData({
+		view,
 		query,
 		revision,
 		setSelected,
@@ -78,25 +87,36 @@ export function LibraryShell() {
 	const label =
 		pages.find((p) => p[0] === view)?.[1] ?? folder?.name ?? view.slice(4);
 	async function run(fn: () => Promise<void>) {
+		if (saving.current) return;
+		saving.current = true;
 		setError("");
 		try {
 			await fn();
 			setEditing(undefined);
+			setSelected([]);
+			reload();
 		} catch (err) {
 			setError((err as Error).message);
 		} finally {
-			reload();
+			saving.current = false;
 		}
 	}
-	function patch(items: Row[], data: Patch) {
+	function patch(items: Row[], data: Patch, bulk = false) {
 		if (data.deleted_at && !confirm("ย้าย " + items.length + " รายการลงถังขยะ?"))
 			return;
 		return run(async () => {
-			for (const item of items)
+			if (bulk) {
+				await api("bookmarks/bulk", "POST", {
+					items: items.map(({ id, version }) => ({ id, version })),
+					patch: data,
+				});
+			} else {
+				const item = items[0];
 				await api("bookmarks/" + item.id, "PATCH", {
 					version: item.version,
 					patch: data,
 				});
+			}
 		});
 	}
 	const chosen = rows.filter((r) => selected.includes(r.id));
@@ -198,7 +218,7 @@ export function LibraryShell() {
 					onQuery={(value) => {
 						if (["stats", "settings"].includes(view)) setView("library");
 						setQuery(value);
-						setPage(1);
+						resetPage();
 					}}
 					onMenu={() => setMenu(true)}
 					onRefresh={() => {
@@ -275,7 +295,7 @@ export function LibraryShell() {
 							<BulkBar
 								chosen={chosen}
 								options={options}
-								patch={patch}
+								patch={(items, data) => patch(items, data, true)}
 								view={view}
 							/>
 						)}
@@ -295,7 +315,8 @@ export function LibraryShell() {
 							onEdit={setEditing}
 							patch={patch}
 							page={page}
-							setPage={setPage}
+							hasMore={hasMore}
+							changePage={changePage}
 						/>
 					</>
 				)}

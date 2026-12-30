@@ -1,6 +1,26 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Trash2, X } from "lucide-react";
-import type { Patch, Row } from "../../../shared/bookmarks";
+import { cleanTags, type Patch, type Row } from "../../../shared/bookmarks";
+
+function changes(row: Row, data: FormData): Patch {
+	const title = String(data.get("title")).trim();
+	const note = String(data.get("note")).trim();
+	const folderId = Number(data.get("folder"));
+	const patch: Patch = {};
+	if (title !== row.title.trim()) patch.title = title;
+	if (note !== row.note.trim()) patch.note = note;
+	if (folderId !== row.folder_id) patch.folder_id = folderId;
+	// Imported tags may contain spaces. Leave their boundaries intact on unrelated edits.
+	const input = String(data.get("tags"));
+	if (input === row.tags.join(" ").replace(/[\r\n]/g, "")) return patch;
+	const tags = cleanTags(input.split(/\s+/).filter(Boolean));
+	if (
+		tags.length !== row.tags.length ||
+		tags.some((tag) => !row.tags.includes(tag))
+	)
+		patch.tags = tags;
+	return patch;
+}
 
 export function EditDialog({
 	editing,
@@ -16,7 +36,9 @@ export function EditDialog({
 	patch: (items: Row[], data: Patch) => void;
 }) {
 	const dialog = useRef<HTMLDialogElement>(null);
+	const [validation, setValidation] = useState("");
 	useEffect(() => {
+		setValidation("");
 		if (editing) dialog.current?.showModal();
 		else dialog.current?.close();
 	}, [editing]);
@@ -28,12 +50,20 @@ export function EditDialog({
 					onSubmit={(e) => {
 						e.preventDefault();
 						const data = new FormData(e.currentTarget);
-						patch([editing], {
-							title: String(data.get("title")),
-							note: String(data.get("note")),
-							folder_id: Number(data.get("folder")),
-							tags: String(data.get("tags")).split(/\s+/).filter(Boolean),
-						});
+						if (!String(data.get("title")).trim()) {
+							setValidation("กรุณาระบุชื่อ");
+							return;
+						}
+						let diff: Patch;
+						try {
+							diff = changes(editing, data);
+						} catch {
+							setValidation("ใช้ได้ไม่เกิน 20 แท็ก แท็กละไม่เกิน 40 ตัวอักษร");
+							return;
+						}
+						setValidation("");
+						if (Object.keys(diff).length) patch([editing], diff);
+						else onClose();
 					}}
 				>
 					<div className="title">
@@ -82,7 +112,7 @@ export function EditDialog({
 					</label>
 					{editing.link_status && <p>ตรวจลิงก์ · {editing.link_status}</p>}
 					{editing.summary && <p>จากข้อมูลหน้าเว็บ · {editing.summary}</p>}
-					{error && <p role="alert">{error}</p>}
+					{(validation || error) && <p role="alert">{validation || error}</p>}
 					<div className="flex justify-between">
 						<button
 							type="button"

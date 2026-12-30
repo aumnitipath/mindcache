@@ -431,6 +431,43 @@ VALUES(?,?,'shortcut:save',?,?)`,
 				},
 			},
 			{
+				name: "v2-deep-cursor",
+				async run(request) {
+					const page = await request<{ items: Item[]; hasMore: boolean }>(
+						"/api/bookmarks?paged=1&cursor=11",
+					);
+					assert.equal(page.items.length, 9);
+					assert.equal(page.hasMore, false);
+				},
+			},
+			{
+				name: "v2-export-first-part",
+				async run(request) {
+					const part = await request<{ items: Item[]; next: number }>(
+						"/api/export?part=1",
+					);
+					assert.equal(part.items.length, 10);
+					assert.equal(part.next, 2);
+				},
+			},
+			{
+				name: "cron-one-reminder",
+				setup: () =>
+					sql(
+						env,
+						"INSERT INTO reminders(owner_id,bookmark_id,due) VALUES(?,2,?)",
+						fixtureOwner,
+						Date.now() - 1000,
+					).run(),
+				async run(_request, measured) {
+					await worker.scheduled(
+						{ cron: "*/5 * * * *", scheduledTime: Date.now(), noRetry() {} },
+						measured,
+					);
+					assert.equal(sample?.telegramCalls, 1);
+				},
+			},
+			{
 				name: "import-preview",
 				async run(request, _measured, iteration) {
 					const result = await request<{ added: number }>(

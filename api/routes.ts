@@ -1,4 +1,5 @@
 import { exportPage } from "./modules/bookmarks/export";
+import { bulk } from "./modules/bookmarks/bulk";
 import { api } from "./middleware/session";
 export { api };
 import { aiReport } from "./modules/ai/ai";
@@ -43,6 +44,10 @@ api.get("/bookmarks", async (c) => {
 	return c.json(
 		await list(c.env, { ...filters, page: positive(Number(page ?? 1)) }),
 	);
+});
+api.post("/bookmarks/bulk", async (c) => {
+	const { items, patch } = await body(c.req.raw);
+	return c.json(await bulk(c.env, items, patch));
 });
 api.patch("/bookmarks/:id", async (c) => {
 	const { version, patch } = await body(c.req.raw);

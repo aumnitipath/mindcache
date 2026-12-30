@@ -86,3 +86,63 @@ test("v1 round trip, trash/restore version and stale relation rollback", async (
 		[],
 	);
 });
+
+test("A routes enforce authentication, same origin, limits and privacy", async () => {
+	const e = await fixture();
+	const origin = e.PUBLIC_BASE_URL;
+	const login = await app.request(
+		origin + "/api/session",
+		{ method: "POST", headers: { origin }, body: signed() },
+		e,
+	);
+	const { token } = (await login.json()) as { token: string };
+	const headers = { authorization: "Bearer " + token, origin };
+	for (const path of ["bookmarks/bulk", "bookmarks?paged=1", "export?part=1"]) {
+		const url = origin + "/api/" + path,
+			method = path === "bookmarks/bulk" ? "POST" : "GET";
+		assert.equal(
+			(await app.request(url, { method, headers: { origin } }, e)).status,
+			401,
+		);
+		assert.equal(
+			(
+				await app.request(
+					url,
+					{ method, headers: { ...headers, origin: "https://wrong.example" } },
+					e,
+				)
+			).status,
+			403,
+		);
+		const response = await app.request(
+			url,
+			{ method, headers, body: method === "POST" ? "{" : undefined },
+			e,
+		);
+		assert.equal(response.status, method === "GET" ? 200 : 409);
+		assert.equal(response.headers.get("Cache-Control"), "no-store");
+	}
+	for (const body of [
+		"null",
+		JSON.stringify({ items: [1], patch: { is_read: 1 } }),
+		" ".repeat(131073),
+	])
+		assert.equal(
+			(
+				await app.request(
+					origin + "/api/bookmarks/bulk",
+					{ method: "POST", body, headers },
+					e,
+				)
+			).status,
+			409,
+		);
+	const res = await app.request(origin + "/api/settings", { headers }, e);
+	const settings = (await res.json()) as {
+		ai: string;
+		aiState: { enabled: boolean; auto: boolean };
+	};
+	assert.match(settings.ai, /enabled=false/);
+	assert.equal(settings.aiState.enabled, false);
+	assert.equal(settings.aiState.auto, false);
+});

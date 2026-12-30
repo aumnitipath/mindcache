@@ -12,7 +12,8 @@ export function BookmarkList({
 	onEdit,
 	patch,
 	page,
-	setPage,
+	hasMore,
+	changePage,
 }: {
 	loading: boolean;
 	rows: Row[];
@@ -23,7 +24,8 @@ export function BookmarkList({
 	onEdit: (row: Row) => void;
 	patch: (items: Row[], data: Patch) => void;
 	page: number;
-	setPage: (page: number) => void;
+	hasMore: boolean;
+	changePage: (direction: "next" | "previous") => void;
 }) {
 	return (
 		<>
@@ -51,8 +53,8 @@ export function BookmarkList({
 			<div className="pager">
 				<button
 					type="button"
-					disabled={page === 1}
-					onClick={() => setPage(page - 1)}
+					disabled={page === 1 || loading}
+					onClick={() => changePage("previous")}
 				>
 					<ChevronLeft />
 					ก่อนหน้า
@@ -60,8 +62,8 @@ export function BookmarkList({
 				<small>หน้า {page}</small>
 				<button
 					type="button"
-					disabled={rows.length < 10}
-					onClick={() => setPage(page + 1)}
+					disabled={!hasMore || loading}
+					onClick={() => changePage("next")}
 				>
 					ถัดไป
 					<ChevronRight />
