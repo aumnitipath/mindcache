@@ -1,13 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fixture } from "./db";
-import { aiCommand, suggest, accept } from "../api/ai";
+import { aiCommand, suggest, accept } from "../api/modules/ai/ai";
 
-import { edit, save } from "../api/bookmarks";
-import { settings, sql } from "../api/db";
-import { webhook } from "../api/bot";
-import { drain } from "../api/jobs";
-import type { Button } from "../api/telegram";
+import { edit, save } from "../api/modules/bookmarks/writes";
+import { settings, sql } from "../api/database/db";
+import { webhook } from "../api/integrations/telegram/bot";
+import { drain } from "../api/jobs/queue";
+import type { Button } from "../api/integrations/telegram/transport";
 test("disclose before enabling, invalidate jobs after toggle, cache safe metadata", async () => {
 	const e = await fixture();
 	let calls = 0;

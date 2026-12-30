@@ -1,5 +1,5 @@
-import { type Env, hash, owner, sql } from "./db";
-import { valid } from "../shared/validation";
+import { type Env, hash, owner, sql } from "../database/db";
+import { valid } from "../../shared/validation";
 const encoder = new TextEncoder();
 async function key(raw: BufferSource) {
 	return crypto.subtle.importKey(

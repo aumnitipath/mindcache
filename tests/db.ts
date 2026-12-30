@@ -1,7 +1,7 @@
 import { Miniflare } from "miniflare";
 import { readFileSync, readdirSync } from "node:fs";
 import { after } from "node:test";
-import type { Env } from "../api/db";
+import type { Env } from "../api/database/db";
 export const migrations = readdirSync("migrations")
 	.filter((f) => f.endsWith(".sql"))
 	.sort();

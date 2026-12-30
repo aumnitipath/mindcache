@@ -1,6 +1,6 @@
 import { parse, type DefaultTreeAdapterMap } from "parse5";
-import { itemKey, normalize, type Item } from "../shared/bookmarks";
-import { url } from "../shared/url";
+import { itemKey, normalize, type Item } from "../../../shared/bookmarks";
+import { url } from "../../../shared/url";
 type Node = DefaultTreeAdapterMap["node"];
 function text(node: Node): string {
 	return "value" in node

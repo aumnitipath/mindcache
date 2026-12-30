@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fixture } from "./db";
-import { webhook } from "../api/bot";
-import { sql } from "../api/db";
-import { get, list } from "../api/bookmarks";
-import { Delivery } from "../api/telegram";
+import { webhook } from "../api/integrations/telegram/bot";
+import { sql } from "../api/database/db";
+import { get, list } from "../api/modules/bookmarks/queries";
+import { Delivery } from "../api/integrations/telegram/transport";
 import type { Message } from "../api/url";
 
 async function chatFixture() {

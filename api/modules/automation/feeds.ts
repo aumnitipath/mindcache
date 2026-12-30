@@ -1,10 +1,10 @@
 import { SaxesParser } from "saxes";
-import { type Env, owner, sql } from "./db";
-import { valid } from "../shared/validation";
-import { merge } from "./bookmarks";
-import type { Item } from "../shared/bookmarks";
-import { canonical, url } from "../shared/url";
-import { publicFetch } from "./fetch";
+import { type Env, owner, sql } from "../../database/db";
+import { valid } from "../../../shared/validation";
+import { merge } from "../bookmarks/writes";
+import type { Item } from "../../../shared/bookmarks";
+import { canonical, url } from "../../../shared/url";
+import { publicFetch } from "../../fetch";
 type Entry = { guid: string; title: string; link: string };
 export function feedItems(xml: string) {
 	valid(xml.length <= 131072 && !/<!DOCTYPE|<!ENTITY/i.test(xml));

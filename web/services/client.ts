@@ -1,28 +1,9 @@
-declare global {
-	interface Window {
-		Telegram?: {
-			WebApp: {
-				initData: string;
-				ready: () => void;
-				expand: () => void;
-				colorScheme: string;
-				onEvent?: (name: string, cb: () => void) => void;
-				openLink?: (url: string) => void;
-			};
-		};
-	}
-}
-export const tg = window.Telegram?.WebApp;
+import { prepareTelegram, tg } from "./telegram";
+
 let token = "";
 export async function start() {
 	if (!tg?.initData) return false;
-	tg.ready();
-	tg.expand();
-	const theme = () => {
-		document.documentElement.dataset.theme = tg.colorScheme;
-	};
-	theme();
-	tg.onEvent?.("themeChanged", theme);
+	prepareTelegram(tg);
 	for (const path of ["session", "session/reload"]) {
 		const r = await fetch("/api/" + path, {
 			method: "POST",

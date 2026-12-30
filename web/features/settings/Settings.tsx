@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import type { Item } from "../shared/bookmarks";
-import { api } from "./client";
+import type { Item } from "../../../shared/bookmarks";
+import { api } from "../../services/client";
 import type { readImport } from "./import";
 type Preview = ReturnType<typeof readImport> & { added: number };
 export function Settings({ changed }: { changed: () => void }) {

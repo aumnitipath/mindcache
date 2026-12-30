@@ -1,122 +1,18 @@
-import { activeShortcut, all, type Env, hash, owner, sql } from "./db";
-import { str, valid, positive } from "../shared/validation";
-import { rule, type parse } from "./url";
-import { url } from "../shared/url";
+import { activeShortcut, type Env, hash, owner, sql } from "../../database/db";
+import { str, valid, positive } from "../../../shared/validation";
+import { rule, type parse } from "../../url";
+import { url } from "../../../shared/url";
 import {
 	cleanTags,
 	itemKey,
 	normalize,
-	type Folder,
 	type Patch,
 	type Row,
 	type Item,
-} from "../shared/bookmarks";
+} from "../../../shared/bookmarks";
 
-type Stored = Omit<Row, "tags"> & { tags: string };
-const projection = `SELECT b.*,f.name folder,
-(SELECT json_group_array(name) FROM bookmark_tags bt JOIN tags t ON t.id=bt.tag_id WHERE bt.bookmark_id=b.id) tags
-FROM bookmarks b JOIN folders f ON b.folder_id=f.id WHERE b.owner_id=?`;
-function decode(r: Stored): Row {
-	const {
-		source,
-		id,
-		original_url,
-		title,
-		folder,
-		folder_id,
-		note,
-		favorite,
-		is_read,
-		version,
-		deleted_at,
-		created_at,
-		summary,
-		link_status,
-	} = r;
-	return {
-		source,
-		capture_source: r.capture_source,
-		original_content: r.original_content,
-		id,
-		original_url,
-		title,
-		folder,
-		folder_id,
-		note,
-		favorite,
-		is_read,
-		version,
-		deleted_at,
-		created_at,
-		summary,
-		link_status,
-		tags: JSON.parse(r.tags),
-	};
-}
-export async function get(e: Env, id: number) {
-	const row = await sql(
-		e,
-		projection + " AND b.id=?",
-		owner(e),
-		positive(id),
-	).first<Stored>();
-	valid(row);
-	return decode(row);
-}
-export type Filter = {
-	q?: string;
-	tag?: string;
-	folder?: number;
-	view?: string;
-	page?: number;
-	after?: number;
-};
-export async function list(e: Env, f: Filter) {
-	let query = projection;
-	const args: unknown[] = [owner(e)];
-	if (f.view !== "all")
-		query +=
-			f.view === "trash"
-				? " AND b.deleted_at IS NOT NULL"
-				: " AND b.deleted_at IS NULL";
-	if (f.view === "fav") query += " AND b.favorite=1";
-	if (f.view === "unread") query += " AND b.is_read=0";
-	if (f.folder) {
-		query += " AND b.folder_id=?";
-		args.push(positive(f.folder));
-	}
-	if (f.tag) {
-		query +=
-			" AND EXISTS(SELECT 1 FROM bookmark_tags bt JOIN tags t ON t.id=bt.tag_id WHERE bt.bookmark_id=b.id AND t.name=?)";
-		args.push(str(f.tag, 40));
-	}
-	if (f.q) {
-		query += ` AND (instr(lower(b.title),lower(?)) OR instr(lower(b.original_url),lower(?)) OR instr(lower(b.note),lower(?)) OR instr(lower(b.original_content),lower(?)) OR EXISTS(SELECT 1 FROM bookmark_tags bt JOIN tags t ON t.id=bt.tag_id WHERE bt.bookmark_id=b.id AND instr(lower(t.name),lower(?))))`;
-		args.push(...Array(5).fill(str(f.q, 200)));
-	}
-	if (f.after) {
-		query += " AND b.id<?";
-		args.push(positive(f.after));
-	}
-	query +=
-		f.view === "random"
-			? " ORDER BY random() LIMIT 1"
-			: " ORDER BY b.id DESC LIMIT 10 OFFSET ?";
-	if (f.view !== "random") args.push(10 * (positive(f.page ?? 1) - 1));
-	return (await all<Stored>(e, query, ...args)).map(decode);
-}
-export const folders = (e: Env) =>
-	all<Folder>(
-		e,
-		"SELECT id,name,parent_id,version FROM folders WHERE owner_id=? ORDER BY name",
-		owner(e),
-	);
-export const tags = (e: Env) =>
-	all<{ name: string }>(
-		e,
-		"SELECT DISTINCT name FROM tags JOIN bookmark_tags ON tag_id=tags.id WHERE owner_id=? ORDER BY name",
-		owner(e),
-	);
+import { projection, type Stored, decode, get } from "./queries";
+import { ensureFolder } from "../folders/tree";
 function tagStatements(e: Env, stamp: string, names: string[]) {
 	const encoded = JSON.stringify(cleanTags(names));
 	return [
@@ -142,30 +38,6 @@ function tagStatements(e: Env, stamp: string, names: string[]) {
 			encoded,
 		),
 	];
-}
-export async function ensureFolder(e: Env, path: string[]) {
-	valid(path.length > 0 && path.length <= 12);
-	let parent: number | null = null;
-	for (const name of path) {
-		const result: D1Result<{ id: number }>[] = await e.DB.batch([
-			sql(
-				e,
-				"INSERT OR IGNORE INTO folders(owner_id,name,parent_id) VALUES(?,?,?)",
-				owner(e),
-				name,
-				parent,
-			),
-			sql(
-				e,
-				"SELECT id FROM folders WHERE owner_id=? AND name=? AND parent_id IS ?",
-				owner(e),
-				name,
-				parent,
-			),
-		]);
-		parent = result[1].results[0].id;
-	}
-	return positive(parent);
 }
 type PendingEdit = { conversation: string; ttl: number };
 async function storageKey(i: Item) {
@@ -415,83 +287,6 @@ export async function merge(
 	).first<number>("n");
 	return keys.length - (found ?? 0);
 }
-export async function backup(e: Env, after?: number) {
-	const nodes = await folders(e),
-		rows = await list(e, { view: "all", after });
-	const items = rows.map((r) => {
-		const path: string[] = [];
-		let node = nodes.find((f) => f.id === r.folder_id);
-		while (node && path.length < 12) {
-			path.unshift(node.name);
-			const parent = node.parent_id;
-			node = nodes.find((f) => f.id === parent);
-		}
-		const {
-			title,
-			note,
-			original_url,
-			favorite,
-			is_read,
-			tags,
-			created_at,
-			deleted_at,
-			summary,
-		} = r;
-		return {
-			title,
-			note,
-			original_url,
-			...(r.capture_source
-				? {
-						capture_source: r.capture_source,
-						original_content: r.original_content,
-					}
-				: {}),
-			favorite,
-			is_read,
-			tags,
-			created_at,
-			deleted_at,
-			summary,
-			path,
-		};
-	});
-	return {
-		version: 1,
-		items,
-		next: rows.length === 10 ? rows.at(-1)?.id : null,
-	};
-}
-export function csv(items: Item[]) {
-	const fields = [
-		"original_url",
-		"capture_source",
-		"original_content",
-		"title",
-		"note",
-		"tags",
-		"path",
-		"favorite",
-		"is_read",
-		"created_at",
-		"deleted_at",
-		"summary",
-	] as const;
-	const quote = (s: string) =>
-		'"' +
-		(/^[\s]*[=+@-]|^[\t\r\n]/.test(s) ? "'" : "") +
-		s.replaceAll('"', '""') +
-		'"';
-	return (
-		"\ufeff" +
-		[
-			fields.join(","),
-			...items.map((i) =>
-				fields.map((k) => quote(String(i[k] ?? ""))).join(","),
-			),
-		].join("\r\n")
-	);
-}
 export async function edit(
 	e: Env,
 	r: Pick<Row, "id" | "version">,
@@ -590,11 +385,4 @@ AND EXISTS(SELECT 1 FROM processed_updates WHERE update_id=? AND nonce=?)`
 	const result = await e.DB.batch(batch);
 	valid(result[0].meta.changes);
 	return get(e, r.id);
-}
-export async function stats(e: Env) {
-	return sql(
-		e,
-		"SELECT count(*) total,coalesce(sum(1-is_read),0) unread,coalesce(sum(favorite),0) favorites FROM bookmarks WHERE owner_id=? AND deleted_at IS NULL",
-		owner(e),
-	).first();
 }

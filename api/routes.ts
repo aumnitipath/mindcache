@@ -1,65 +1,13 @@
-import { Hono } from "hono";
-import { aiCommand } from "./ai";
-import { authorize, login } from "./auth";
-import {
-	backup,
-	edit,
-	folders,
-	get,
-	list,
-	merge,
-	stats,
-	tags,
-} from "./bookmarks";
-import { type Env, hash, owner, sql, all, configured } from "./db";
-import { Invalid, positive, str, valid } from "../shared/validation";
+import { api } from "./middleware/session";
+export { api };
+import { aiCommand } from "./modules/ai/ai";
+import { backup } from "./modules/bookmarks/backup";
+import { edit, merge } from "./modules/bookmarks/writes";
+import { folders, addFolder, reparent } from "./modules/folders/tree";
+import { get, list, stats, tags } from "./modules/bookmarks/queries";
+import { hash, owner, sql, all } from "./database/db";
+import { Invalid, positive, valid } from "../shared/validation";
 import { limited } from "./fetch";
-export const api = new Hono<{ Bindings: Env; Variables: { digest: string } }>();
-api.use("*", async (c, next) => {
-	c.header("Cache-Control", "no-store");
-	c.header("X-Content-Type-Options", "nosniff");
-	const origin = c.req.header("Origin"),
-		expected = c.env.PUBLIC_BASE_URL;
-	if (!configured(c.env)) return c.body(null, 401);
-	if (
-		!expected?.startsWith("https://") ||
-		new URL(c.req.url).origin !== expected ||
-		(origin && origin !== expected) ||
-		(c.req.method !== "GET" && !origin) ||
-		c.req.header("Sec-Fetch-Site") === "cross-site"
-	)
-		return c.body(null, 403);
-	if (
-		c.req.method === "POST" &&
-		["/api/session", "/api/session/reload"].includes(c.req.path)
-	) {
-		try {
-			const proof = c.req.path.endsWith("/reload")
-				? (c.req
-						.header("cookie")
-						?.match(/(?:^|; )__Host-mc=([\da-f-]+)/)?.[1] ?? "")
-				: undefined;
-			const data = await login(
-				c.env,
-				await limited(c.req.raw.body, 8192),
-				proof,
-			);
-			c.header(
-				"Set-Cookie",
-				"__Host-mc=" +
-					data.cookie +
-					"; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=1800",
-			);
-			return c.json({ token: data.token });
-		} catch {
-			return c.body(null, 401);
-		}
-	}
-	const digest = await authorize(c.env, c.req.header("Authorization") ?? "");
-	if (!digest) return c.body(null, 401);
-	c.set("digest", digest);
-	await next();
-});
 async function body(r: Request) {
 	try {
 		const input = JSON.parse(await limited(r.body, 131072));
@@ -115,22 +63,7 @@ api.get("/folders", async (c) => c.json(await folders(c.env)));
 api.post("/folders", async (c) => {
 	const e = c.env,
 		{ name, parent_id } = await body(c.req.raw);
-	const label = str(name, 80);
-	valid(label);
-	const parent = parent_id == null ? null : positive(parent_id);
-	const result = await sql(
-		e,
-		`WITH RECURSIVE path(id,parent_id) AS (
-SELECT id,parent_id FROM folders WHERE owner_id=? AND id=? UNION SELECT f.id,f.parent_id FROM folders f JOIN path p ON p.parent_id=f.id)
-INSERT OR IGNORE INTO folders(owner_id,name,parent_id) SELECT ?,?,? WHERE ? IS NULL OR (SELECT count(*) FROM path) BETWEEN 1 AND 11`,
-		owner(e),
-		parent,
-		owner(e),
-		label,
-		parent,
-		parent,
-	).run();
-	valid(result.meta.changes);
+	await addFolder(e, name, parent_id);
 	return c.json({ ok: true });
 });
 api.patch("/folders/:id", async (c) => {
@@ -138,25 +71,7 @@ api.patch("/folders/:id", async (c) => {
 		{ version, parent_id } = await body(c.req.raw),
 		id = positive(Number(c.req.param("id"))),
 		parent = parent_id === null ? null : positive(parent_id);
-	const result = await sql(
-		e,
-		`WITH RECURSIVE children(id,depth) AS (
-SELECT ?,1 UNION ALL SELECT f.id,depth+1 FROM folders f JOIN children d ON f.parent_id=d.id),
-path(id,parent_id) AS (SELECT id,parent_id FROM folders WHERE owner_id=? AND id=? UNION SELECT f.id,f.parent_id FROM folders f JOIN path p ON p.parent_id=f.id)
-UPDATE OR IGNORE folders SET parent_id=?,version=version+1 WHERE owner_id=? AND id=? AND version=?
-AND (? IS NULL OR (EXISTS(SELECT 1 FROM path) AND ? NOT IN (SELECT id FROM children)))
-AND (SELECT count(*) FROM path)+(SELECT max(depth) FROM children)<=12`,
-		id,
-		owner(e),
-		parent,
-		parent,
-		owner(e),
-		id,
-		positive(version),
-		parent,
-		parent,
-	).run();
-	valid(result.meta.changes);
+	await reparent(e, id, parent, version);
 	return c.json({ ok: true });
 });
 api.get("/tags", async (c) => c.json(await tags(c.env)));

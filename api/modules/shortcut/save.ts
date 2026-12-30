@@ -1,7 +1,14 @@
-import { activeShortcut, configured, type Env, hash, owner, sql } from "./db";
-import { saveShortcut } from "./bookmarks";
-import { limited } from "./fetch";
-import { parse } from "./url";
+import {
+	activeShortcut,
+	configured,
+	type Env,
+	hash,
+	owner,
+	sql,
+} from "../../database/db";
+import { saveShortcut } from "../bookmarks/writes";
+import { limited } from "../../fetch";
+import { parse } from "../../url";
 
 export async function manageShortcut(
 	e: Env,

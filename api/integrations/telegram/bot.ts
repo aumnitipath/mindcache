@@ -1,22 +1,23 @@
-import { automation, reminderButton } from "./automation";
-import { accept, aiCommand, queueAI } from "./ai";
 import {
-	edit,
-	ensureFolder,
-	folders,
+	automation,
+	reminderButton,
+} from "../../modules/automation/automation";
+import { accept, aiCommand, queueAI } from "../../modules/ai/ai";
+import { edit, save } from "../../modules/bookmarks/writes";
+import { ensureFolder, folders } from "../../modules/folders/tree";
+import {
 	get,
 	list,
-	save,
 	stats,
 	tags,
 	type Filter,
-} from "./bookmarks";
-import type { Row } from "../shared/bookmarks";
-import { type Env, job, owner, settings, sql } from "./db";
-import { Invalid, str, valid } from "../shared/validation";
-import { parse, type Message } from "./url";
-import { manageShortcut } from "./shortcut";
-import { button as btn, Delivery, type SendBot } from "./telegram";
+} from "../../modules/bookmarks/queries";
+import { card } from "./card";
+import { type Env, job, owner, settings, sql } from "../../database/db";
+import { Invalid, str, valid } from "../../../shared/validation";
+import { parse, type Message } from "../../url";
+import { manageShortcut } from "../../modules/shortcut/save";
+import { button as btn, Delivery, type SendBot } from "./transport";
 type Update = {
 	update_id: number;
 	message?: Message;
@@ -29,37 +30,6 @@ type Update = {
 };
 const help =
 	"ส่งลิงก์ http/https ได้ครั้งละ 5 รายการ พร้อมโน้ตและ #แท็ก ระวังลิงก์ส่วนตัวและ URL ที่มีรหัสลับ\n/list /search คำ /folder /tags /fav /unread /random /stats /export /cancel\n/app /remind id YYYY-MM-DD HH:mm /reminders /digest on|off /rss add URL หมวด /rss list /rss remove id /check /expire id YYYY-MM-DD /trash /restore id /automation on|off|status\n/ai status | on | off | auto on | auto off\nAI จะส่งเฉพาะชื่อและคำอธิบายสาธารณะให้ผู้ให้บริการภายนอกเมื่อเปิด คำขอที่ส่งแล้วอาจมีค่าใช้จ่าย";
-export function card(send: SendBot, r: Row, prefix = "") {
-	const b = (t: string, a: string) => btn(t, [a, r.id, r.version].join(":"));
-	return send(
-		prefix +
-			" #" +
-			r.id +
-			" · " +
-			r.title +
-			"\n" +
-			(r.original_url || "ข้อความ") +
-			"\n" +
-			r.folder +
-			" " +
-			r.tags.map((t) => "#" + t).join(" ") +
-			"\n" +
-			(r.note || (!r.original_url && r.original_content) || "").slice(0, 900) +
-			(r.link_status ? "\nตรวจลิงก์ · " + r.link_status : "") +
-			(r.summary ? "\nจากข้อมูลหน้าเว็บ · " + r.summary : ""),
-		r.deleted_at
-			? [[b("กู้คืน", "undo"), b("ลบถาวร", "purge")]]
-			: [
-					[
-						b(r.is_read ? "ยังไม่อ่าน" : "อ่านแล้ว", "read"),
-						b(r.favorite ? "เลิกโปรด" : "โปรด", "fav"),
-						b("หมวด", "folder"),
-					],
-					[b("แท็ก", "tags"), b("โน้ต", "note"), b("ชื่อ", "title")],
-					[b("เตือน", "remind"), b("แนะนำด้วย AI", "ai"), b("ลบ", "delete")],
-				],
-	);
-}
 async function conversation(e: Env, data: unknown) {
 	await sql(
 		e,

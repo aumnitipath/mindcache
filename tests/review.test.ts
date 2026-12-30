@@ -2,13 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { fixture } from "./db";
 import { signed } from "./signed";
-import { login } from "../api/auth";
-import { job, sql } from "../api/db";
-import { readImport } from "../web/import";
-import { drain } from "../api/jobs";
-import { Delivery } from "../api/telegram";
-import { save } from "../api/bookmarks";
-import { cron } from "../api/automation";
+import { login } from "../api/middleware/auth";
+import { job, sql } from "../api/database/db";
+import { readImport } from "../web/features/settings/import";
+import { drain } from "../api/jobs/queue";
+import { Delivery } from "../api/integrations/telegram/transport";
+import { save } from "../api/modules/bookmarks/writes";
+import { cron } from "../api/modules/automation/automation";
 test("reload after 6 minutes uses proof and keeps original expiry", async (t) => {
 	const e = await fixture(),
 		now = Date.now(),

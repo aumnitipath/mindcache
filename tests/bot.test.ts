@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import { fixture } from "./db";
 import { parse } from "../api/url";
 import { canonical } from "../shared/url";
-import { save, list, edit, backup, merge } from "../api/bookmarks";
-import { webhook } from "../api/bot";
+import { save, edit, merge } from "../api/modules/bookmarks/writes";
+import { list } from "../api/modules/bookmarks/queries";
+import { backup } from "../api/modules/bookmarks/backup";
+import { webhook } from "../api/integrations/telegram/bot";
 import { publicFetch } from "../api/fetch";
 test("canonical and caption UTF16", () => {
 	assert.equal(

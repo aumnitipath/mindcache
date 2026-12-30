@@ -1,8 +1,16 @@
-import { all, type Env, owner, sql } from "./db";
-import { positive, str, valid } from "../shared/validation";
-import { edit, ensureFolder, get } from "./bookmarks";
-import { button as btn, Delivery, type SendBot, telegram } from "./telegram";
-import { permitted, publicFetch } from "./fetch";
+import type { Button } from "../../integrations/telegram/transport";
+import { all, type Env, owner, sql } from "../../database/db";
+import { positive, str, valid } from "../../../shared/validation";
+import { edit } from "../bookmarks/writes";
+import { ensureFolder } from "../folders/tree";
+import { get } from "../bookmarks/queries";
+import {
+	button as btn,
+	Delivery,
+	type SendBot,
+	telegram,
+} from "../../integrations/telegram/transport";
+import { permitted, publicFetch } from "../../fetch";
 import { poll } from "./feeds";
 export { feedItems, ingest } from "./feeds";
 const day = 86400000,
@@ -375,7 +383,7 @@ async function digest(e: Env, due: number) {
 		]),
 	};
 }
-type Notice = { text: string; keys?: import("./telegram").Button[][] };
+type Notice = { text: string; keys?: Button[][] };
 async function occurrence(
 	e: Env,
 	key: string,

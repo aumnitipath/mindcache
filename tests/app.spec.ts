@@ -3,10 +3,10 @@ import { Miniflare } from "miniflare";
 import { readFile } from "node:fs/promises";
 import { signed } from "./signed";
 import { app } from "../api/index";
-import { drain } from "../api/jobs";
-import { webhook } from "../api/bot";
+import { drain } from "../api/jobs/queue";
+import { webhook } from "../api/integrations/telegram/bot";
 import { migrate, migrations } from "./db";
-import type { Env } from "../api/db";
+import type { Env } from "../api/database/db";
 test("direct browser, Telegram session, bot changes, pagination, import and reload", async ({
 	page,
 }, info) => {

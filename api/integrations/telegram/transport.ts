@@ -1,4 +1,4 @@
-import { type Env, owner } from "./db";
+import { type Env, owner } from "../../database/db";
 export type Button = {
 	text: string;
 	callback_data?: string;
