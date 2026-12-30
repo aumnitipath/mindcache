@@ -61,7 +61,7 @@ sequenceDiagram
 เส้นทาง HTTP และบอตใช้ [queries](../../api/modules/bookmarks/queries.ts), [writes](../../api/modules/bookmarks/writes.ts) และ [tree](../../api/modules/folders/tree.ts) ร่วมกัน คงการเขียนที่ต้องสำเร็จด้วยกันใน batch เดียว
 [queue](../../api/jobs/queue.ts) รับผิดชอบ lease และ retry ตัวจัดการ metadata, export และ AI แยกไฟล์ ขอบเขตเรียกผู้ให้บริการอยู่ใน integrations
 
-ฝั่งเว็บ main ทำหน้าที่ mount จากนั้น App เริ่ม session และ LibraryShell ถือ query หน้าปัจจุบัน selection และ editing คู่กับ useLibraryData
+ฝั่งเว็บ main ทำหน้าที่ mount จากนั้น App เริ่ม session และ LibraryShell ถือ query, selection และ sheet ส่วน [useLibraryData](../../web/app/useLibraryData.ts) จัดการผลค้นหาและ cursor [useBookmarkActions](../../web/features/bookmarks/useBookmarkActions.ts) จัดการ mutation และ undo [SecondaryPage](../../web/app/SecondaryPage.tsx) แยก bundle ของ Settings และ Dashboard ให้โหลดเมื่อเข้าใช้งาน
 เก็บองค์ประกอบตาม feature ให้เรียกบริการใน web/services และใช้ shared สำหรับโค้ดที่ทำงานได้ทั้งสองฝั่งเท่านั้น
 
 ## ข้อกำหนด

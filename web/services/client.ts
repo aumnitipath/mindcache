@@ -1,14 +1,19 @@
 import { prepareTelegram, tg } from "./telegram";
 
 let token = "";
+let prepared = false;
 export async function start() {
 	if (!tg?.initData) return false;
-	prepareTelegram(tg);
+	if (!prepared) {
+		prepareTelegram(tg);
+		prepared = true;
+	}
 	for (const path of ["session", "session/reload"]) {
 		const r = await fetch("/api/" + path, {
 			method: "POST",
 			body: tg.initData,
 		});
+		if (r.status === 429 || r.status >= 500) throw Error("Session unavailable");
 		if (r.ok) {
 			token = ((await r.json()) as { token: string }).token;
 			return true;
@@ -30,9 +35,9 @@ export async function api<T>(
 		body: JSON.stringify(data),
 		cache: "no-store",
 	});
-	if (r.status === 401) {
+	if (r.status === 401 && token) {
 		token = "";
-		window.dispatchEvent(new Event("logout"));
+		window.dispatchEvent(new Event("session-expired"));
 	}
 	if (!r.ok)
 		throw Error(
@@ -41,4 +46,10 @@ export async function api<T>(
 				: "ทำรายการไม่สำเร็จ กรุณาลองใหม่",
 		);
 	return r.json();
+}
+
+export async function signOut() {
+	await api("session", "DELETE");
+	token = "";
+	window.dispatchEvent(new Event("logout"));
 }

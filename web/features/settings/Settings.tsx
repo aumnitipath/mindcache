@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Item } from "../../../shared/bookmarks";
-import { api } from "../../services/client";
+import { api, signOut } from "../../services/client";
+import { getAppearance, setAppearance } from "../../services/telegram";
 import { exportData } from "./export";
 import type { readImport } from "./import";
 const maxBackupBytes = 16_000_000;
@@ -9,7 +10,14 @@ type SettingsResponse = {
 	ai: string;
 	aiState: { enabled: boolean; auto: boolean };
 };
+const appearances = [
+	["dark", "มืด"],
+	["light", "สว่าง"],
+	["telegram", "ตาม Telegram"],
+] as const;
+
 export function Settings({ changed }: { changed: () => void }) {
+	const [appearance, chooseAppearance] = useState(getAppearance);
 	const [status, setStatus] = useState("กำลังโหลด…"),
 		[aiState, setAIState] = useState<SettingsResponse["aiState"]>(),
 		[preview, setPreview] = useState<Preview>(),
@@ -98,6 +106,27 @@ export function Settings({ changed }: { changed: () => void }) {
 	}
 	return (
 		<section className="settings">
+			<div className="panel appearance-panel">
+				<h2 id="appearance-heading">ธีมหน้าจอ</h2>
+				<fieldset
+					className="appearance-options"
+					aria-labelledby="appearance-heading"
+				>
+					{appearances.map(([value, label]) => (
+						<button
+							type="button"
+							key={value}
+							aria-pressed={appearance === value}
+							onClick={() => {
+								setAppearance(value);
+								chooseAppearance(value);
+							}}
+						>
+							{label}
+						</button>
+					))}
+				</fieldset>
+			</div>
 			<div className="panel">
 				<h2>นำเข้าและสำรองข้อมูล</h2>
 				<label>
@@ -181,8 +210,7 @@ export function Settings({ changed }: { changed: () => void }) {
 				type="button"
 				onClick={() =>
 					run(async () => {
-						await api("session", "DELETE");
-						window.dispatchEvent(new Event("logout"));
+						await signOut();
 					})
 				}
 			>

@@ -1,3 +1,6 @@
+import { useEffect, useState } from "react";
+import { api } from "../../services/client";
+
 export type Stats = {
 	total: number;
 	unread: number;
@@ -7,7 +10,40 @@ export type Stats = {
 	top: { name: string; n: number }[];
 };
 
-export function Dashboard({ data }: { data: Stats }) {
+export function Dashboard({
+	revision,
+	retry,
+}: {
+	revision: number;
+	retry: () => void;
+}) {
+	const [data, setData] = useState<Stats>();
+	const [failed, setFailed] = useState(false);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: manual refresh requests fresh stats.
+	useEffect(() => {
+		let live = true;
+		setFailed(false);
+		api<Stats>("stats")
+			.then((value) => {
+				if (live) setData(value);
+			})
+			.catch(() => {
+				if (live) setFailed(true);
+			});
+		return () => {
+			live = false;
+		};
+	}, [revision]);
+	if (failed)
+		return (
+			<div className="empty">
+				<p role="alert">โหลดภาพรวมไม่ได้</p>
+				<button type="button" onClick={retry}>
+					ลองใหม่
+				</button>
+			</div>
+		);
+	if (!data) return <p role="status">กำลังโหลดภาพรวม…</p>;
 	const days = Array.from({ length: 30 }, (_, i) => {
 		const day = new Date(Date.now() + 25200000 - (29 - i) * 86400000)
 			.toISOString()

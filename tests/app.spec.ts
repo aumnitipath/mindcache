@@ -145,6 +145,7 @@ test("direct browser, Telegram session, bot changes, pagination, import and relo
 		).toBe(true);
 		await page.getByRole("button", { name: "ถัดไป", exact: true }).click();
 		await expect(page.getByText("คู่มือ 0", { exact: true })).toBeVisible();
+		await expect(page.getByText("คู่มือ 1", { exact: true })).toBeVisible();
 		await webhook(
 			e,
 			{
@@ -164,6 +165,7 @@ test("direct browser, Telegram session, bot changes, pagination, import and relo
 			.first()
 			.click();
 		await expect(page.getByText("คู่มือ 0", { exact: true })).toBeVisible();
+		await expect(page.getByText("คู่มือ 1", { exact: true })).toHaveCount(0);
 		await page.getByRole("button", { name: "ตั้งค่า" }).first().click();
 		const download = page.waitForEvent("download");
 		await page.getByRole("button", { name: "ส่งออก JSON" }).click();
@@ -254,6 +256,39 @@ test("direct browser, Telegram session, bot changes, pagination, import and relo
 		expect(
 			await DB.prepare("SELECT count(*) n FROM bookmarks").first("n"),
 		).toBe(23);
+		const add = page.getByRole("button", { name: "เพิ่มลิงก์", exact: true });
+		await add.click();
+		const insert = page.getByRole("dialog", { name: "เพิ่มลิงก์" });
+		await insert
+			.getByLabel("ลิงก์", { exact: true })
+			.fill("https://example.test/phase-c");
+		await insert.getByLabel("ชื่อ (ไม่บังคับ)").fill("คู่มือเพิ่มเติม");
+		await insert.getByRole("button", { name: "บันทึกลิงก์" }).click();
+		await expect(
+			page.getByRole("status").filter({ hasText: "บันทึกลิงก์แล้ว" }),
+		).toBeVisible();
+		expect(
+			await DB.prepare(
+				"SELECT title,version,deleted_at FROM bookmarks WHERE original_url=?",
+			)
+				.bind("https://example.test/phase-c")
+				.first(),
+		).toMatchObject({ title: "คู่มือเพิ่มเติม", version: 1, deleted_at: null });
+		await add.click();
+		await insert
+			.getByLabel("ลิงก์", { exact: true })
+			.fill("https://example.test/phase-c");
+		await insert.getByLabel("ชื่อ (ไม่บังคับ)").fill("ห้ามทับชื่อเดิม");
+		await insert.getByRole("button", { name: "บันทึกลิงก์" }).click();
+		await expect(insert.getByRole("alert")).toContainText("ลิงก์นี้มีอยู่แล้ว");
+		expect(
+			await DB.prepare(
+				"SELECT title,version FROM bookmarks WHERE original_url=?",
+			)
+				.bind("https://example.test/phase-c")
+				.first(),
+		).toMatchObject({ title: "คู่มือเพิ่มเติม", version: 1 });
+		await insert.getByRole("button", { name: "ปิด" }).click();
 		await page.context().clearCookies();
 		await page.reload();
 		await expect(page.getByText("เปิด MindCache จาก Telegram")).toBeVisible();

@@ -6,11 +6,13 @@ export function BulkBar({
 	options,
 	patch,
 	view,
+	busy,
 }: {
 	chosen: Row[];
 	options: ReactNode;
 	patch: (items: Row[], data: Patch) => void;
 	view: string;
+	busy: boolean;
 }) {
 	return (
 		<div className="bulk">
@@ -19,6 +21,7 @@ export function BulkBar({
 				<>
 					<select
 						aria-label="ย้ายไป"
+						disabled={busy}
 						value=""
 						onChange={(e) =>
 							patch(chosen, { folder_id: Number(e.target.value) })
@@ -29,13 +32,18 @@ export function BulkBar({
 						</option>
 						{options}
 					</select>
-					<button type="button" onClick={() => patch(chosen, { is_read: 1 })}>
+					<button
+						type="button"
+						disabled={busy}
+						onClick={() => patch(chosen, { is_read: 1 })}
+					>
 						อ่านแล้ว
 					</button>
 				</>
 			)}
 			<button
 				type="button"
+				disabled={busy}
 				onClick={() =>
 					patch(chosen, {
 						deleted_at: view === "trash" ? null : Date.now(),

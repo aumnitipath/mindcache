@@ -6,11 +6,17 @@
 
 ## ปัจจุบัน
 
-[main.tsx](../../web/main.tsx) mount [App](../../web/app/App.tsx) และ [LibraryShell](../../web/app/LibraryShell.tsx) ซึ่งเรียก [useLibraryData](../../web/app/useLibraryData.ts) และ [Dashboard](../../web/features/dashboard/Dashboard.tsx) ใช้ React hooks เก็บตัวกรอง รายการและสถานะหน้าจอ มี debounce 250 ms เมื่อมีคำค้น [settings](../../web/features/settings/Settings.tsx) จัดการนำเข้าและตั้งค่า ส่วน [import](../../web/features/settings/import.ts) แปลงข้อมูล Vite ใช้ base /app/ และ [style.css](../../web/styles/style.css) นำเข้า Tailwind
+[main.tsx](../../web/main.tsx) mount [App](../../web/app/App.tsx) และ [LibraryShell](../../web/app/LibraryShell.tsx) ซึ่งเรียก [useLibraryData](../../web/app/useLibraryData.ts) กับ [useBookmarkActions](../../web/features/bookmarks/useBookmarkActions.ts) ใช้ React hooks เก็บตัวกรอง รายการและสถานะหน้าจอ มี debounce 250 ms เมื่อมีคำค้น [settings](../../web/features/settings/Settings.tsx) จัดการนำเข้าและตั้งค่า ส่วน [import](../../web/features/settings/import.ts) แปลงข้อมูล Vite ใช้ base /app/ และ [style.css](../../web/styles/style.css) นำเข้า Tailwind
 
-[Telegram adapter](../../web/services/telegram.ts) ดูแล WebApp, ready, expand และ themeChanged ส่วน [client](../../web/services/client.ts) ใช้ initData ลอง session แล้ว session/reload เก็บ token ในหน่วยความจำ เมื่อได้ 401 จะล้าง token และส่ง logout ส่วน 409 แจ้งให้โหลดใหม่
+[Telegram adapter](../../web/services/telegram.ts) ดูแล WebApp, ready, expand, themeChanged และ BackButton ของ sheet ส่วน [client](../../web/services/client.ts) ใช้ initData ลอง session แล้ว session/reload เก็บ token ในหน่วยความจำ เมื่อได้ 401 จะล้าง token และส่งสัญญาณเซสชันหมดอายุ หน้าคลังหายทันที การออกจากระบบเองใช้ DELETE session และล้าง token เช่นกัน หน้าลองใหม่แสดงเมื่อเปิดแอปแล้วเชื่อมต่อไม่ได้หรือเซิร์ฟเวอร์ไม่พร้อม
 
-รายการใช้ cursor stack และล้างเมื่อเปลี่ยนตัวกรอง ถ้าหน้าว่างให้ย้อนกลับ การแก้ฟอร์มส่งเฉพาะส่วนที่เปลี่ยนหลัง trim เทียบชื่อและโน้ตกับค่าที่ช่องกรอกแสดงหลังปรับตัวขึ้นบรรทัดใหม่ คงตัวเลือกหมวดเดิมไว้แม้เมนูโหลดช้าหรือไม่มีหมวดนั้น หน้าจอหลายรายการส่ง bulk ครั้งเดียวและคงตัวเลือกที่ใช้ได้เมื่อโหลดใหม่หลัง conflict ในถังขยะให้แสดงเฉพาะคำสั่งกู้คืนบนแถบเลือกหลายรายการ ตรวจ [checksum และ manifest](../../web/features/settings/export.ts) ก่อนสร้างไฟล์ JSON v1 ตรวจจำนวนไบต์ของ Blob ทั้งไฟล์เทียบเพดานนำเข้า 16,000,000 ไบต์ หากเกินให้แนะนำ /export ผ่าน Telegram ห้ามใช้ไฟล์ดังกล่าวแทนสำเนา SQL ทั้งฐาน
+ธีมเริ่มต้นเป็นมืด [ตั้งค่า](../../web/features/settings/Settings.tsx) ให้เลือกมืด สว่าง หรือตาม Telegram เมื่อเลือกตาม Telegram เท่านั้นที่ themeChanged เปลี่ยนสีหน้าจอ หาก WebView บล็อก localStorage การเลือกยังมีผลในเซสชันปัจจุบัน
+
+รายการใช้ cursor stack และ debounce 250 ms เมื่อค้นหา ผลที่มาช้าจากคำค้นก่อนหน้าจะถูกทิ้ง ถ้าหน้าปัจจุบันว่างหลังแก้ไขจะย้อนกลับหนึ่งหน้า การลองใหม่เก็บคำค้นและตัวกรองเดิม เก็บเฉพาะค่ารูปแบบ List หรือ Grid และธีมที่เลือกใน localStorage
+
+[Sheet](../../web/components/Sheet.tsx) ใช้ native dialog สำหรับเมนูบนมือถือ เพิ่มลิงก์ และแก้ไข งานแก้ไขส่งเฉพาะฟิลด์ที่เปลี่ยน คงตัวเลือกหมวดเดิมขณะเมนูโหลด และเก็บร่างไว้เมื่อ API ตอบ 409 การเพิ่มลิงก์ใช้ [import เดิม](../../api/routes.ts) ขั้นตรวจซ้ำและบันทึกทีละลิงก์ใน Inbox คะแนนโปรดและถังขยะยังใช้ version เดิม การเลิกทำใช้ bulk restore พร้อม version หลังย้ายเพื่อให้รายการทั้งชุดผ่านพร้อมกัน
+
+[Settings และ Dashboard](../../web/app/SecondaryPage.tsx) โหลดโค้ดเมื่อเปิดหน้า สถิติเริ่มอ่านเมื่อเปิดภาพรวม หน้าตั้งค่าตรวจ [checksum และ manifest](../../web/features/settings/export.ts) ก่อนสร้างไฟล์ JSON v1 ตรวจจำนวนไบต์ของ Blob ทั้งไฟล์เทียบเพดานนำเข้า 16,000,000 ไบต์ หากเกินให้ใช้ /export ผ่าน Telegram การสำรองทั้งฐานใช้ไฟล์ SQL
 
 ## ข้อกำหนด
 
@@ -26,5 +32,5 @@
 
 ## ตรวจรับ
 
-- [ ] จำลองเปิดตรง เปิดใน Telegram และ session หมดอายุ
-- [ ] ตรวจคำค้นเร็ว เครือข่ายช้า focus และ layout สองธีม
+- [x] จำลองเปิดตรง เปิดใน Telegram และ session หมดอายุ
+- [x] ตรวจการลองใหม่เมื่อค้นหาล้มเหลว, focus และ layout สองธีมใน Playwright
