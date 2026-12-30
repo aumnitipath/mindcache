@@ -23,22 +23,33 @@ export function AddSheet({
 			setError("กรอกลิงก์ http:// หรือ https:// ที่ถูกต้อง");
 			return;
 		}
-		const item: Item = {
-			original_url,
-			title: String(data.get("title")).trim(),
-			note: "",
-			tags: [],
-			path: ["Inbox"],
-			favorite: 0,
-			is_read: 0,
-			created_at: Date.now(),
-			deleted_at: null,
-			summary: null,
-		};
+		const title = String(data.get("title")).trim();
 		saving.current = true;
 		setBusy(true);
 		setError("");
 		try {
+			if (!title) {
+				const { status } = await api<{
+					status: "added" | "duplicate" | "trashed";
+				}>("bookmarks", "POST", { url: original_url });
+				if (status === "added") onAdded();
+				else if (status === "trashed") setError("ลิงก์นี้อยู่ในถังขยะ กู้คืนได้จากถังขยะ");
+				else setError("ลิงก์นี้มีอยู่แล้วในคลัง");
+				return;
+			}
+			// Named links still use the atomic import path. Capture has no title field.
+			const item: Item = {
+				original_url,
+				title,
+				note: "",
+				tags: [],
+				path: ["Inbox"],
+				favorite: 0,
+				is_read: 0,
+				created_at: Date.now(),
+				deleted_at: null,
+				summary: null,
+			};
 			const input = { version: 1, items: [item] };
 			const preview = await api<{ added: number }>("import", "POST", {
 				...input,

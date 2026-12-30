@@ -289,6 +289,34 @@ test("direct browser, Telegram session, bot changes, pagination, import and relo
 				.first(),
 		).toMatchObject({ title: "คู่มือเพิ่มเติม", version: 1 });
 		await insert.getByRole("button", { name: "ปิด" }).click();
+		const quickUrl = "https://example.test/quick";
+		const writes: string[] = [];
+		page.on("request", (req) => {
+			if (req.method() === "POST") writes.push(new URL(req.url()).pathname);
+		});
+		await add.click();
+		const link = insert.getByLabel("ลิงก์", { exact: true });
+		const submit = insert.getByRole("button", { name: "บันทึกลิงก์" });
+		await link.fill(quickUrl);
+		await submit.click();
+		await expect(insert).toBeHidden();
+		expect(writes).toEqual(["/api/bookmarks"]);
+		await add.click();
+		await link.fill(quickUrl + "?utm_source=test");
+		await submit.click();
+		await expect(insert.getByRole("alert")).toHaveText("ลิงก์นี้มีอยู่แล้วในคลัง");
+		await DB.prepare(
+			"UPDATE bookmarks SET deleted_at=1,version=version+1 WHERE original_url=?",
+		)
+			.bind(quickUrl)
+			.run();
+		await submit.click();
+		await expect(insert.getByRole("alert")).toHaveText(
+			"ลิงก์นี้อยู่ในถังขยะ กู้คืนได้จากถังขยะ",
+		);
+		await expect(link).toHaveValue(quickUrl + "?utm_source=test");
+		expect(writes).toEqual(Array(3).fill("/api/bookmarks"));
+		await insert.getByRole("button", { name: "ปิด" }).click();
 		await page.context().clearCookies();
 		await page.reload();
 		await expect(page.getByText("เปิด MindCache จาก Telegram")).toBeVisible();
