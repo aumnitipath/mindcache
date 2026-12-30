@@ -16,6 +16,8 @@
 | [0002](../../migrations/0002_automation.sql) | reminders นัดเตือน, feeds แหล่ง RSS/Atom, feed_items กันข่าวซ้ำ, delivery_log สถานะราย occurrence เพิ่มวันหมดอายุและสถานะลิงก์ใน bookmarks และค่าระบบอัตโนมัติใน settings | expiry, reminders_due, feeds_due, deliveries_recent |
 | [0003](../../migrations/0003_app.sql) | sessions สิทธิ์เข้าแอป, opens ประวัติเปิด, previews digest ก่อน import | session_expiry, opened_at |
 | [0004](../../migrations/0004_shortcut.sql) | shortcut_tokens เก็บ hash, scope, อายุและการถอนสิทธิ์ เพิ่ม capture_source และ original_content ใน bookmarks | shortcut_active เฉพาะ revoked_at IS NULL |
+| [0005](../../migrations/0005_export.sql) | library_revision เพิ่มตาม trigger เมื่อแก้ bookmarks, folders, tags, bookmark_tags ส่วน export_runs เก็บรอบและสถานะ export_parts เก็บ checksum และ payload ระหว่างรอส่ง | export_expiry, export_bookmarks บน bookmarks(owner_id,id DESC) รวมถังขยะ, PK ตาม owner และ run |
+| [0006](../../migrations/0006_state.sql) | bookmarks เพิ่ม title_locked และ folder_locked พร้อม backfill แถว manual/ai และ trigger รองรับการเขียนจาก Worker เดิม ส่วน bot_contexts แยก page, consent และ suggestion | context_expiry |
 
 เส้นแสดง FK ที่ประกาศจริง ตารางอื่นผูกด้วยเงื่อนไขในโค้ด ไม่มี FK ไปตารางผู้ใช้
 
@@ -30,13 +32,14 @@ erDiagram
     bookmarks o|--o{ reminders : bookmark_id
     bookmarks o|--o{ opens : bookmark_id
     feeds o|--o{ feed_items : feed_id
+    export_runs ||--o{ export_parts : owner_id_run_id
 ```
 
 เมื่อ DELETE จริง FK ฝั่ง bookmark_tags.bookmark_id, suggestions, reminders, opens และ feed_items.feed_id มี ON DELETE CASCADE การตั้ง deleted_at ไม่กระตุ้น cascade
 
 ## ข้อกำหนด
 
-ใช้ [sql](../../api/db.ts) กับ bind และ owner ทุกครั้งที่อ่านเขียนข้อมูลเจ้าของ รักษา UNIQUE(owner_id,canonical_url) รวมรายการในถังขยะ และ key ของข้อความจาก [storageKey](../../api/bookmarks.ts) ตรวจ version ใน WHERE และผลเขียนก่อนรายงานสำเร็จ
+ใช้ [sql](../../api/database/db.ts) กับ bind และ owner ทุกครั้งที่อ่านเขียนข้อมูลเจ้าของ รักษา UNIQUE(owner_id,canonical_url) รวมรายการในถังขยะ และ key ของข้อความจาก [storageKey](../../api/modules/bookmarks/writes.ts) ตรวจ version ใน WHERE และผลเขียนก่อนรายงานสำเร็จ
 
 จัด statement ที่ต้องสำเร็จพร้อมกันใน DB.batch เดียว ความผิดพลาด SQL ย้อนชุดนั้นได้ แต่ UPDATE ที่ไม่พบแถวอาจสำเร็จโดยไม่แก้ข้อมูล ต้องผูกเงื่อนไข statement ถัดไปด้วย การอ่านก่อน batch และการส่ง Telegram อยู่คนละขอบเขต
 
@@ -44,9 +47,9 @@ erDiagram
 
 ## ข้อเสนอแนะ
 
-### ข้อเสนอ V2 ที่ยังไม่มีใน schema
+### การอัปเกรด V2
 
-แผนเสนอ library_revision, export_runs และ export_parts เพื่อควบคุมชุดส่งออก รวมถึง title_locked, folder_locked และ bot_contexts ส่วน capture_devices และ capture_receipts ขึ้นกับ adapter ในอนาคต เลข 0004_export ชนกับ 0004_shortcut ให้จัดเลขใหม่ทั้งลำดับเมื่อได้รับงาน ประเมินการใช้ shortcut_tokens เดิมก่อนเพิ่มตาราง
+ใช้ 0005 แล้ว 0006 ต่อจาก Shortcut ตรวจ [การซ้อมอัปเกรด](../../tests/upgrade.test.ts) ก่อนใช้งาน แถว rule ยังรับข้อมูลเว็บได้จนเจ้าของแก้ชื่อหรือหมวดเอง เมื่อจบงานให้ล้าง payload ที่เป็นข้อมูลส่วนตัว รอบส่งออกมีอายุ 24 ชั่วโมง งานบอตต่ออายุเมื่อมีความคืบหน้า การล้างรอบหมดอายุจำกัด 20 รอบต่อครั้งและลบ export_parts ผ่าน FK ห้ามล้าง ledger หรือประวัติเดิม
 
 ทบทวน TTL ของ session และ preview ที่ scheduled ล้างอยู่แล้ว แยกอายุข้อมูลส่วนตัวจากระยะที่ต้องเก็บ dedup และยอด ai_usage สะสม
 

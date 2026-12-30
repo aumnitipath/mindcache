@@ -18,11 +18,14 @@
 | --- | --- |
 | Unit และ parser | [ui](../../tests/ui.test.ts) และ [security](../../tests/security.test.ts) ตรวจ HTML และ URL ผิดรูป |
 | API และ D1 | [api](../../tests/api.test.ts) ตรวจ session และเขียนชน version |
+| สัญญารุ่นเดิม | [REST](../../tests/contracts.test.ts) และ [Telegram](../../tests/bot-characterization.test.ts) ตรวจการตอบกลับและผลที่บันทึก |
+| ความถูกต้อง V2 | [export](../../tests/export.test.ts) ตรวจ checksum, retry, lease และคิวเก่า [integrity](../../tests/integrity.test.ts) ตรวจ bulk, metadata และ cursor |
+| ตรวจรับ schema | [upgrade](../../tests/upgrade.test.ts) สำรองและกู้คืนฐานจำลอง ตรวจ interrupted batch, FK, integrity และแผน SQL ที่จับจากโค้ดจริง |
 | Migration | [automation](../../tests/automation.test.ts) และ [shortcut](../../tests/shortcut.test.ts) เพิ่ม fixture ฐานว่างและฐานรุ่นก่อน ตรวจ FK และ rollback |
 | Bot และคิว | [bot](../../tests/bot.test.ts) และ [retry](../../tests/retry.test.ts) จำลอง SendBot, update ซ้ำ, 429 และ timeout |
 | AI | [ai](../../tests/ai.test.ts) และ [consent](../../tests/consent.test.ts) ใช้ provider จำลอง แข่งจองงบและถอนสิทธิ์ระหว่างรอ |
 | สคริปต์ | [scripts](../../tests/scripts.test.mjs) จำลอง Telegram และ smoke |
-| Mini App | pnpm test:e2e ตรวจ flow และภาพทั้งสอง viewport |
+| Mini App | pnpm test:e2e ตรวจ flow กับ D1 และ [ชุดจำลองคลัง](../../tests/library.spec.ts) ทั้งสอง viewport |
 | เอกสาร | ตรวจลิงก์ คำสั่ง สถานะ Git และ whitespace |
 
 ## ข้อเสนอแนะ

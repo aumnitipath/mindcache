@@ -1,5 +1,7 @@
 # MindCache
 
+งาน V2 ใช้ [บันทึกร่วม Phase 0 และ A](V2-PROGRESS.md) และ [ขั้นตอน Git](guidelines/git-workflow.md) ส่วนด้านล่างเป็นประวัติรุ่นเดิม
+
 - [x] Phase 1 — ตรวจโค้ดและรัน pnpm test 7/7, pnpm typecheck ผ่าน
   - [x] api/index.ts, bot.ts, telegram.ts, url.ts — ตรวจ secret ก่อนอ่าน body, owner ทั้งสอง ID, ปุ่มอ้าง version, entity/caption, ขีดจำกัด, help, คำสั่งค้นและแก้ไข (tests/bot.test.ts, security.test.ts)
   - [x] migrations/0001_core.sql, bookmarks.ts, jobs.ts — batch rollback และส่งซ้ำ, ค้นไทยและ wildcard, export CSV/JSON และ merge รอบกลับ, lease และ TTL (tests/bot.test.ts, security.test.ts)

@@ -1,0 +1,41 @@
+api/ai.ts → ./db, ../shared/validation, ./url, ./bookmarks | price, aiCommand, queueAI, suggest, accept
+api/auth.ts → ./db, ../shared/validation | login, authorize
+api/automation.ts → ./db, ../shared/validation, ./bookmarks, ./telegram, ./fetch, ./feeds, ./feeds, ./telegram | feedItems, ingest, clock, nextSunday, reminderButton, linkStatus, automation, cron
+api/bookmarks.ts → ./db, ../shared/validation, ./url, ../shared/url, ../shared/bookmarks | get, Filter, list, folders, tags, ensureFolder, save, saveShortcut, merge, backup, csv, edit, stats
+api/bot.ts → ./automation, ./ai, ./bookmarks, ../shared/bookmarks, ./db, ../shared/validation, ./url, ./shortcut, ./telegram | card, webhook
+api/db.ts → – | Env, sql, all, owner, activeShortcut, configured, settings, job, hash
+api/feeds.ts → ./db, ../shared/validation, ./bookmarks, ../shared/bookmarks, ../shared/url, ./fetch | feedItems, ingest, poll
+api/fetch.ts → ../shared/validation, ../shared/url | permitted, limited, Send, publicFetch, metadata
+api/index.ts → ./automation, ./bot, ./db, ../shared/validation, ./fetch, ./jobs, ./telegram, ./routes, ./shortcut | app, default
+api/jobs.ts → ./ai, ./bookmarks, ./db, ./fetch, ./telegram, ./url | drain
+api/routes.ts → ./ai, ./auth, ./bookmarks, ./db, ../shared/validation, ./fetch | api
+api/shortcut.ts → ./db, ./bookmarks, ./fetch, ./url | manageShortcut, shortcutRequest
+api/telegram.ts → ./db | Button, SendBot, button, Delivery, telegram
+api/url.ts → ../shared/url | Message, parse, categories, rule
+playwright.config.ts → – | default
+shared/bookmarks.ts → ./validation, ./url | Row, Folder, Patch, cleanTags, Item, itemKey, normalize
+shared/url.ts → ./validation | url, sensitive, canonical
+shared/validation.ts → – | Invalid, valid, positive, str
+tests/ai.test.ts → ./db, ../api/ai, ../api/bookmarks, ../api/db | –
+tests/api.test.ts → ./db, ./signed, ../api/index, ../api/bot, ../api/db | –
+tests/app.spec.ts → ./signed, ../api/index, ../api/jobs, ../api/bot, ./db, ../api/db | default
+tests/automation.test.ts → ./db, ../api/automation, ../api/bookmarks, ../api/db, ../api/telegram | –
+tests/benchmark.ts → ../api/db, ../api/index, ../shared/bookmarks, ./db, ./signed | default
+tests/bot-characterization.test.ts → ../api/bookmarks, ../api/bot, ../api/db, ../api/jobs, ../api/telegram, ./db | –
+tests/bot.test.ts → ./db, ../api/url, ../shared/url, ../api/bookmarks, ../api/bot, ../api/fetch | –
+tests/consent.test.ts → ./db, ../api/ai, ../api/bookmarks, ../api/db, ../api/bot, ../api/jobs, ../api/telegram | –
+tests/db.ts → ../api/db | migrations, migrate, fixture, default
+tests/retry.test.ts → ./db, ../api/bot, ../api/db, ../api/bookmarks, ../api/telegram, ../api/url | –
+tests/review.test.ts → ./db, ./signed, ../api/auth, ../api/db, ../web/import, ../api/jobs, ../api/telegram, ../api/bookmarks, ../api/automation | –
+tests/security.test.ts → ../api/index, ./db, ../api/fetch, ../api/db, ../api/url, ../api/bookmarks | –
+tests/shortcut.test.ts → ./db, ../api/bot, ../api/db, ../api/index, ../api/bookmarks, ../web/import, ../api/jobs, ../api/ai, ./signed | –
+tests/signed.ts → – | signed
+tests/ui.test.ts → ../web/import | –
+vite.config.ts → – | default
+web/client.ts → – | tg, start, api
+web/import.ts → ../shared/bookmarks, ../shared/url | readImport
+web/main.tsx → ./client, ./settings, ../shared/bookmarks, ./style.css | –
+web/settings.tsx → ../shared/bookmarks, ./client, ./import, ./import | Settings
+scripts/bot.mjs → ./smoke.mjs | manage
+scripts/smoke.mjs → – | baseUrl, health, smoke
+tests/scripts.test.mjs → ../scripts/bot.mjs, ../scripts/smoke.mjs | –

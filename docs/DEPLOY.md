@@ -116,3 +116,36 @@ pnpm smoke -- https://mindcache.aumnitipath.workers.dev
 2. หากต้องปิดทั้งฟีเจอร์ หลังได้รับอนุญาตให้แก้ `SHORTCUT_DISABLED` เป็น `"true"` ใน `wrangler.jsonc` ของรุ่นที่อ่านรายการข้อความได้ รัน `pnpm build` แล้ว `pnpm exec wrangler deploy` ตรวจว่า POST ถูกปิดด้วย 503 สำหรับไคลเอนต์ที่ถูกต้อง ยังอ่านรายการและใช้ `/shortcut_revoke` ได้ หากจำเป็นให้เพิกถอนก่อนเปิดใหม่
 3. คง migration 0004 และข้อมูลไว้ ไม่ลบคอลัมน์หรือตาราง รุ่นก่อนรองรับข้อความอาจเปิด Mini App ไม่ได้เมื่อพบ `original_url=""` หากมีข้อความแล้ว ให้ใช้รุ่นที่อ่านได้พร้อมปิดฟีเจอร์และแก้ไปข้างหน้า หากยังไม่เคยเก็บข้อความ ให้ตรวจความเข้ากันได้ของรุ่นที่จะย้อนกลับและค่าที่ใช้งานก่อนเปลี่ยน Worker การย้อน Worker ไม่ย้อน D1
 4. เมื่อตรวจและอนุมัติให้เปิดใหม่แล้ว ตั้ง `SHORTCUT_DISABLED` เป็น `"false"` ลง Worker และตรวจเมนูอีกครั้ง ออก Token ใหม่หากเคยยกเลิกหรือสงสัยว่ารั่ว
+
+## CI/CD และ checklist ก่อนเปิดระบบ
+
+ขั้นตอน CLI ข้างต้นเป็นคู่มือสำหรับงานที่ได้รับอนุมัติแยกตามเป้าหมาย ห้ามใช้ข้าม gate ด้านล่าง การมีไฟล์ workflow ไม่ให้สิทธิ์เปิดระบบหรือย้ายฐาน
+
+| เหตุการณ์ | ผล |
+| --- | --- |
+| push ไป feat/**, fix/**, refactor/**, docs/**, ci/** หรือ develop | [CI](../.github/workflows/ci.yml) อย่างเดียว |
+| PR เข้า develop/main หรือสั่ง CI เอง | ตรวจ merge candidate หรือ ref ที่เลือก ไม่มี Cloudflare secrets |
+| push เข้า main | ตรวจ SHA หลัง merge แล้วจึงเรียก [deploy](../.github/workflows/deploy-production.yml) ผ่าน needs เท่านั้น เมื่อเปิด gate |
+| สั่ง [migration](../.github/workflows/migrate-production.yml) แยก | เฉพาะ protected main และชุดที่อนุมัติ ห้ามรันอัตโนมัติ |
+
+Required check คือ **MindCache verification** บน Ubuntu มาตรฐาน 20 นาที ใช้ .node-version และ packageManager พร้อม cache pnpm และ frozen lock ตรวจ append-only เทียบฐานเมื่อมี SHA ทดสอบ [release guards](../.github/release.test.mjs) รัน pnpm check รวม isolated Miniflare upgrade/recovery และ pnpm test:e2e ซึ่งรัน pnpm build ก่อน Chrome ทั้งสอง viewport ใช้ mock ทั้งหมด เมื่อชุดตรวจล้มเหลวเก็บภาพ library.png จากข้อมูลจำลองหากสร้างแล้ว 2 วัน ภาพนี้บันทึกที่ขั้นตรวจคลัง อาจไม่ตรงกับจุดที่ล้มเหลว ยกเลิกงานตรวจเก่าของ event/ref เดียวกันนอก main แยก push จาก PR เพราะตรวจคนละ revision
+
+### เจ้าของตั้งค่าภายหลังเท่านั้น
+
+- [ ] ตรวจสิทธิ์จริงใน GitHub และ audit Workers Builds, webhooks, Apps, workflow เดิมทุกสาขาและช่องทาง deploy อื่น ปิดเส้นทางที่ข้าม approval ก่อน push หากตรวจไม่ได้ให้หยุด
+- [ ] ป้องกัน develop และ main ด้วย ruleset หรือ branch protection บังคับ PR, up-to-date และ MindCache verification จาก GitHub Actions, resolve conversations, ปิด force push, deletion และ bypass รวม admin จำกัด direct push ปิด squash/rebase และใช้ Merge Commit ไม่บังคับ linear history หรือ approving review จากคนที่สองเมื่อมีผู้ดูแลคนเดียว ตรวจ diff ของ .github และ lockfile ทุกครั้งก่อน merge
+- [ ] ตั้ง GITHUB_TOKEN read-only อนุญาต Actions ที่ตรวจแล้วและตรึง SHA ห้ามให้ fork เข้าถึง secrets ห้ามใช้ pull_request_target กับโค้ดภายนอก ห้ามเปลี่ยนชื่อ required check โดยไม่ย้ายกฎก่อน
+- [ ] สร้าง environments ชื่อ production และ production-migration จำกัดเฉพาะ branch main ห้าม tags เลือก required reviewer ของ migration ให้เจ้าของกดอนุมัติได้ รวมกรณีเป็นผู้ dispatch เอง จำกัดผู้เปลี่ยน variables และป้องกัน bypass หากบังคับการอนุมัติหรือแยก secrets ไม่ได้ให้ปิดระบบอัตโนมัติไว้
+- [ ] ใช้ environment secrets เฉพาะ CLOUDFLARE_ACCOUNT_ID และ CLOUDFLARE_API_TOKEN แยก token ต่อ environment เฉพาะ account เป้าหมาย production ใช้ Workers Scripts Edit และสิทธิ์อ่าน D1 ledger ต่ำสุดที่รองรับ production-migration ใช้ D1 Edit เท่านั้น ตรวจสิทธิ์จริงกับบัญชีก่อนใช้งาน หากอ่าน ledger ไม่ได้ให้หยุด ห้ามเพิ่มสิทธิ์เกินอนุมัติ ห้ามเก็บที่ repository หรือส่ง secrets ของบอตเข้า CI
+- [ ] ปล่อย repository variables MINDCACHE_AUTO_DEPLOY และ MINDCACHE_MIGRATION_SHA ว่าง ระบุ APPROVED_DEVELOP_SHA ของ source ที่ตรวจแล้วใน environment ที่ได้รับอนุมัติเท่านั้น
+
+### ลำดับ release
+
+1. หลังรวม Phase 0–D ครบ ตรวจอิสระและ final verification ผ่าน รวม review CI/CD, แผน recovery และ migration safety ตรึง develop SHA ขอ APPROVE RELEASE PR และอนุมัติ merge คนละขั้น เฉพาะเมื่อเจ้าของสั่ง APPROVE AUTO DEPLOY จึงเปิด MINDCACHE_AUTO_DEPLOY เป็น approved หลังทบทวนการเปลี่ยน gate ห้ามใช้การมี secret แทนการอนุมัติ
+2. [Release checks](../.github/release.mjs) ตรวจ protected main ล่าสุด, PR จาก develop ใน repo เดียว, merge SHA, parent ที่สองและ tree ต้องตรงกับ source ที่อนุมัติ สร้างใหม่จาก SHA ที่ CI ผ่าน ไม่มีการรับ artifact จาก PR ตรวจ target, ชื่อ secrets ของ Worker, AI ปิดและ fetch allowlist ว่าง ตรวจลำดับ d1_migrations ทั้งหมด ถ้าฐานไม่พร้อม สถานะไม่ทราบ หรือมีรายการค้าง ให้หยุดก่อน deploy
+3. หากต้องขยาย schema ให้ขออนุมัติ backup แยก ซ้อม restore บนสำเนา ตรวจทั้ง Worker เก่ากับ schema ใหม่และ Worker ใหม่หลัง upgrade ตรวจคิวที่ค้างและช่วงหยุดเขียน ตรวจ SQL ทุกไฟล์และผล CI ของ main SHA เดียวกัน ชื่อใน ledger ไม่พิสูจน์เนื้อหา SQL เดิม ห้ามแก้ไฟล์เก่า การเปลี่ยนที่ย้อนกลับไม่ได้ต้องแจ้งก่อนขออนุมัติ
+4. เมื่ออนุมัติ migration โดยระบุฐานและไฟล์แล้ว ตั้ง MINDCACHE_MIGRATION_SHA เป็น main SHA เต็ม ตั้ง RECOVERY_VERIFIED_SHA ให้ตรงกันเฉพาะเมื่อมีหลักฐานสำรองและซ้อม recovery ใน production-migration กำหนด APPROVED_MIGRATIONS เป็นรายชื่อไฟล์ค้างเรียงจริงคั่นด้วยจุลภาคไม่มีช่องว่าง สั่ง workflow จาก main ให้ sha และ files ตรงกัน ยืนยัน MIGRATE mindcache-db ให้เจ้าของตรวจและกดอนุมัติ environment แยก ตรวจผล ledger หลัง apply แล้วล้างตัวแปรอนุมัติ migration ทันที แม้ล้มเหลว หากทำได้บางส่วนให้ตรวจผลและขออนุมัติชุดที่เหลือใหม่
+5. หลัง expand สำเร็จ หาก release ติด migration ให้ตรวจสิทธิ์และ SHA อีกครั้งก่อน rerun งาน push main เดิมแบบเต็ม ห้ามใช้ manual CI แทน Deploy และ migration ใช้กลุ่ม mindcache-production ร่วมกัน ไม่ยกเลิกงานที่รันอยู่ ตรวจงาน pending ที่อาจถูกแทนที่ก่อนเริ่มใหม่ ห้าม merge แทรกขณะปล่อยรุ่น
+6. ตรวจ summary ของ SHA, job status และ Worker version ตรวจ /healthz, /app/ และการปฏิเสธ API/webhook โดยไม่มีสิทธิ์ ตรวจ config จริงและ error rate ตามสิทธิ์หลัง deploy หากล้มเหลวหรือไม่ทราบ version ให้หยุด release แจ้งเจ้าของและทำตาม [คู่มือกู้คืน](RESTORE.md) ห้ามเขียนข้อมูลเพื่อ smoke โดยพลการ รอรุ่นเก่าหมดและอนุมัติแยกก่อน contract ใน migration ใหม่
+
+[Branch protection](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches) และ [environment reviewers](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments) รองรับ public repository บน Free ตรวจอีกครั้งเมื่อ visibility หรือ plan เปลี่ยน [Actions](https://docs.github.com/en/billing/concepts/product-billing/github-actions) ใช้ standard public runners ไม่ใช้ larger runners จำกัด artifact และ cache ตามโควตา หลีกเลี่ยงงานซ้ำ [Workers Free](https://developers.cloudflare.com/workers/platform/limits/) จำกัด 100,000 requests/วัน และ [D1 Free](https://developers.cloudflare.com/d1/platform/pricing/) อ่าน 5 ล้านแถว เขียน 100,000 แถวต่อวัน เก็บ 5 GB ตรวจยอดจริงรวม index และ migration ก่อนปล่อยรุ่น
