@@ -7,8 +7,9 @@ function changes(row: Row, data: FormData): Patch {
 	const note = String(data.get("note")).trim();
 	const folderId = Number(data.get("folder"));
 	const patch: Patch = {};
-	if (title !== row.title.trim()) patch.title = title;
-	if (note !== row.note.trim()) patch.note = note;
+	// Compare against the values the input and textarea actually display.
+	if (title !== row.title.replace(/[\r\n]/g, "").trim()) patch.title = title;
+	if (note !== row.note.replace(/\r\n?/g, "\n").trim()) patch.note = note;
 	if (folderId !== row.folder_id) patch.folder_id = folderId;
 	// Imported tags may contain spaces. Leave their boundaries intact on unrelated edits.
 	const input = String(data.get("tags"));

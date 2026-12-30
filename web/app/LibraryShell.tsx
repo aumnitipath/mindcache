@@ -125,6 +125,16 @@ export function LibraryShell() {
 			{path(f)}
 		</option>
 	));
+	// Bookmarks can arrive before the menu. Retain the same option key when it loads.
+	const editOptions =
+		editing && !folders.some((f) => f.id === editing.folder_id)
+			? [
+					<option key={editing.folder_id} value={editing.folder_id}>
+						{editing.folder}
+					</option>,
+					...options,
+				]
+			: options;
 	function path(f: FolderRow): string {
 		const parent = folders.find((p) => p.id === f.parent_id);
 		return parent ? path(parent) + " / " + f.name : f.name;
@@ -324,7 +334,7 @@ export function LibraryShell() {
 			<EditDialog
 				editing={editing}
 				error={error}
-				options={options}
+				options={editOptions}
 				onClose={() => setEditing(undefined)}
 				patch={patch}
 			/>

@@ -30,10 +30,11 @@ const bookmarks: Row[] = Array.from({ length: 11 }, (_, index) => ({
 async function fixture(
 	page: Page,
 	exportSize = bookmarks.length,
-	importedTags?: string[],
+	secondRow?: Partial<Row>,
+	foldersReady?: Promise<void>,
 ) {
 	const rows = structuredClone(bookmarks);
-	if (importedTags) rows[1].tags = importedTags;
+	Object.assign(rows[1], secondRow);
 	const startup: string[] = [];
 	const unexpected: string[] = [];
 	const patches: { id: number; version: number; patch: Patch }[] = [];
@@ -159,8 +160,10 @@ async function fixture(
 				expect(request.headers().authorization).toBe("Bearer fixture-bearer");
 				if (state.expired) return route.fulfill({ status: 401, json: {} });
 			}
-			if (method === "GET" && path === "/api/folders")
+			if (method === "GET" && path === "/api/folders") {
+				await foldersReady;
 				return route.fulfill({ json: folders });
+			}
 			if (method === "GET" && path === "/api/tags")
 				return route.fulfill({ json: [{ name: "อ่าน" }, { name: "คู่มือ" }] });
 			if (method === "GET" && path === "/api/stats")
@@ -297,9 +300,10 @@ async function fixture(
 	await page.goto("/app/");
 	await expect(page.locator("article")).toHaveCount(10);
 	await expect(page.getByRole("heading", { name: "คลังทั้งหมด" })).toBeVisible();
-	await expect(
-		page.getByRole("button", { name: "คลังทั้งหมด 11", includeHidden: true }),
-	).toHaveCount(1);
+	if (!foldersReady)
+		await expect(
+			page.getByRole("button", { name: "คลังทั้งหมด 11", includeHidden: true }),
+		).toHaveCount(1);
 	return {
 		rows,
 		startup,
@@ -525,11 +529,9 @@ test("A3 · note edits preserve imported tags containing spaces", async ({
 	page,
 }) => {
 	const tags = ["อ่าน ทีหลัง", "คู่มือ"];
-	const { patches, rows, unexpected } = await fixture(
-		page,
-		bookmarks.length,
+	const { patches, rows, unexpected } = await fixture(page, bookmarks.length, {
 		tags,
-	);
+	});
 	await page.getByRole("button", { name: /คู่มือที่เก็บไว้อ่าน 1 กลับมาอ่าน/ }).click();
 	const dialog = page.getByRole("dialog");
 	await dialog.getByLabel("โน้ต").fill("บันทึกเพิ่ม");
@@ -589,4 +591,74 @@ test("A5 · settings use typed AI state even with an unrelated status message", 
 	await page.getByRole("button", { name: "ปิด AI" }).click();
 	await expect(page.getByText("ถอนความยินยอมแล้ว")).toBeVisible();
 	expect(unexpected).toEqual([]);
+});
+
+test("A3 · note edits preserve a folder missing from the menu", async ({
+	page,
+}) => {
+	const { rows, patches } = await fixture(page, undefined, {
+		folder_id: 3,
+		folder: "หมวดเดิม",
+	});
+	await page.getByRole("button", { name: /คู่มือที่เก็บไว้อ่าน 1 กลับมาอ่าน/ }).click();
+	const dialog = page.getByRole("dialog");
+	await dialog.getByLabel("โน้ต").fill("แก้เฉพาะโน้ต");
+	await dialog.getByRole("button", { name: "บันทึก" }).click();
+	await expect(dialog).toBeHidden();
+	expect(patches).toEqual([
+		{ id: 2, version: 1, patch: { note: "แก้เฉพาะโน้ต" } },
+	]);
+	expect(rows[1].folder_id).toBe(3);
+});
+
+test("A3 · late folder options retain the original selection and allow deliberate moves", async ({
+	page,
+}) => {
+	let release!: () => void;
+	const ready = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const { rows, patches } = await fixture(
+		page,
+		undefined,
+		{ folder_id: 2, folder: "บทความ" },
+		ready,
+	);
+	await page.getByRole("button", { name: /คู่มือที่เก็บไว้อ่าน 1 กลับมาอ่าน/ }).click();
+	const dialog = page.getByRole("dialog");
+	const folder = dialog.getByLabel("หมวด");
+	const pending = await folder.inputValue();
+	release();
+	await expect(folder.locator("option")).toHaveCount(2);
+	expect(pending).toBe("2");
+	await expect(folder).toHaveValue("2");
+	await folder.selectOption("1");
+	await dialog.getByRole("button", { name: "บันทึก" }).click();
+	await expect(dialog).toBeHidden();
+	expect(patches).toEqual([{ id: 2, version: 1, patch: { folder_id: 1 } }]);
+	expect(rows[1].folder_id).toBe(1);
+});
+
+test("A3 · multiline titles and CRLF notes survive unrelated edits", async ({
+	page,
+}) => {
+	const original = { title: "Alpha\nBeta", note: "บรรทัดแรก\r\nต่อมา" };
+	const { rows, patches } = await fixture(page, undefined, original);
+	const edit = page
+		.locator("article")
+		.nth(1)
+		.getByRole("button", { name: /Alpha/ })
+		.first();
+	const dialog = page.getByRole("dialog");
+	const save = dialog.getByRole("button", { name: "บันทึก" });
+	await edit.click();
+	await save.click();
+	await expect(dialog).toBeHidden();
+	expect(patches).toEqual([]);
+	await edit.click();
+	await dialog.getByLabel("โน้ต").fill("โน้ตใหม่");
+	await save.click();
+	await expect(dialog).toBeHidden();
+	expect(patches).toEqual([{ id: 2, version: 1, patch: { note: "โน้ตใหม่" } }]);
+	expect(rows[1].title).toBe(original.title);
 });
