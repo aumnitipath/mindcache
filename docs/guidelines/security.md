@@ -6,15 +6,15 @@
 
 ## ปัจจุบัน
 
-- [Webhook](../../api/index.ts) ตรวจ X-Telegram-Bot-Api-Secret-Token ก่อนอ่านไม่เกิน 65536 bytes แล้ว [bot](../../api/bot.ts) ตรวจ private chat, chat.id และ from.id ตรงเจ้าของพร้อม update_id
-- [Login](../../api/auth.ts) ตรวจ HMAC, เจ้าของและ auth_date การเข้าใหม่รับอายุไม่เกิน 300 วินาที ใช้ init_hash กัน replay อายุ session 30 นาที reload ต้องมี proof และหมุน Bearer โดยไม่ยืดอายุ [routes](../../api/routes.ts) ใช้ cookie Secure, HttpOnly, SameSite=Strict และถอน bearer/proof เมื่อออก
-- [Shortcut](../../api/shortcut.ts) แยกสิทธิ์ shortcut:save ตรวจ token hash, อายุและการถอน ใช้แทน session ไม่ได้
+- [Webhook](../../api/app.ts) ตรวจ X-Telegram-Bot-Api-Secret-Token ก่อนอ่านไม่เกิน 65536 bytes แล้ว [bot](../../api/integrations/telegram/bot.ts) ตรวจ private chat, chat.id และ from.id ตรงเจ้าของพร้อม update_id
+- [Login](../../api/middleware/auth.ts) ตรวจ HMAC, เจ้าของและ auth_date การเข้าใหม่รับอายุไม่เกิน 300 วินาที ใช้ init_hash กัน replay อายุ session 30 นาที reload ต้องมี proof และหมุน Bearer โดยไม่ยืดอายุ [session](../../api/middleware/session.ts) ใช้ cookie Secure, HttpOnly, SameSite=Strict และถอน bearer/proof เมื่อออก
+- [Shortcut](../../api/modules/shortcut/save.ts) แยกสิทธิ์ shortcut:save ตรวจ token hash, อายุและการถอน ใช้แทน session ไม่ได้
 - [หน้าเว็บ](../../web/index.html) มี meta CSP จำกัด script ที่ self และ telegram.org, connect ที่ self และยังอนุญาต inline style
 - [publicFetch](../../api/fetch.ts) ตรวจ HTTPS, host ใน allowlist, ข้อมูลอ่อนไหว, DNS และ IP สาธารณะ ตรวจ redirect ใหม่ จำกัดชนิด ขนาดและเวลา การตรวจ DNS ก่อนเชื่อมต่อยังมีช่องว่างหากปลายทางเปลี่ยน IP
 
 ## ข้อกำหนด
 
-ตรวจ input และสิทธิ์ที่ server เสมอ ใช้ bind กับค่าจากผู้ใช้ แสดงข้อความผ่าน React escaping และตรวจ URL ก่อนเปิด แยก URL ที่บันทึกได้จาก URL ที่ server ดึงได้ ใช้ [parser](../../web/import.ts) แบบไม่โหลด resource ตรวจ version, digest และ TTL ก่อน commit import ตรวจ CSV formula และข้อมูลส่วนตัวใน JSON ก่อนส่งออก
+ตรวจ input และสิทธิ์ที่ server เสมอ ใช้ bind กับค่าจากผู้ใช้ แสดงข้อความผ่าน React escaping และตรวจ URL ก่อนเปิด แยก URL ที่บันทึกได้จาก URL ที่ server ดึงได้ ใช้ [parser](../../web/features/settings/import.ts) แบบไม่โหลด resource ตรวจ version, digest และ TTL ก่อน commit import ตรวจ CSV formula และข้อมูลส่วนตัวใน JSON ก่อนส่งออก
 
 ## ข้อเสนอแนะ
 

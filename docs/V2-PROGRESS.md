@@ -1,0 +1,188 @@
+# MindCache V2 · บันทึกตรวจรับ
+
+## สถานะ Phase 0 + A · ตรวจรับในเครื่อง
+
+เจ้าของอนุมัติ FIX APPROVED FINDINGS สำหรับ P1 และ P2 รวม regression tests และ atomic commits ในเครื่องเท่านั้น หยุดก่อน push, PR, merge, deploy และ Phase B
+
+- สาขา `feat/v2-phase-0-a` แตกจาก develop ที่ `1f3ec4c031b5cc6b9790c317add6c796e1eca7c3` ก่อน commit มี 34 ไฟล์แก้ไข 14 ไฟล์ย้ายออกจากตำแหน่งเดิม และไฟล์ใหม่ 67 ไฟล์ ไม่มี staged changes ภาพทดสอบและ Graphify เก็บเฉพาะในเครื่อง
+- เทียบ [แผนและหลักฐานเดิม](plans/MindCache-V2-Codex.md) จาก 1d8412e พบ Shortcut และ 0004 เพิ่ม จึงรักษา endpoint และใช้ 0005–0006 ไม่แก้ migration 0001–0004
+- ขอบเขตที่อนุมัติจบที่ A5 [ไฟล์ที่เปลี่ยนเทียบ develop ก่อนเพิ่ม workflow](evidence/v2/changed-files.txt) และ [กราฟ import หลัง A](evidence/v2/imports-after.txt)
+- ยังไม่มี PR URL หรือ merge SHA ส่วน Remote CI/CD **NOT RUN** ข้อมูลสาธารณะขณะตรวจระบุว่า main และ develop ยังไม่ protected ไม่มี ruleset และยังไม่มี remote workflow ไม่ยืนยัน plan หรือ integrations อื่น ดู [checklist](DEPLOY.md) และ [Git workflow](guidelines/git-workflow.md)
+- Manifest ที่ review มี 132 ไฟล์ ยกเว้น progress ฉบับนี้ รูปภาพและไฟล์ตัวอย่าง environment ค่า SHA-256 รอบแรก `ba7594e26688fc70234eb3860940e478498dbd341ecf318ceac723356bed6aba` หลังแก้ CI/CD `52624ab4e7d1ddb0fe37f1661853decb7240e58d4f6e3a91154c267963e85f3a` ทั้งสองรอบ base และ HEAD ตรงกัน
+
+## ผลตรวจหลัง FIX APPROVED FINDINGS
+
+- รอบ A3/A1 เทียบ hash 132 ไฟล์กับ manifest `daa9603b0bed136c24a2aba9aa38ec90526326027d198c4eb4e4e9f43031754c` บนฐานเดิม ทั้งสองบทบาทยืนยันผล 91/91 และ E2E 26/26 จากสำเนาที่ตรงกัน ผู้ตรวจอิสระรัน build และ release tests ได้ ส่วน IPC, Chrome และพอร์ต local ถูก sandbox ปฏิเสธ จึงตรวจหลักฐานการรันของ Main ประกอบ
+- รอบ A2 หลังผู้ตรวจพบปัญหาเพิ่ม เปลี่ยน 4 ไฟล์ ตรึง manifest `4d79ae2589dc26b4a11dae3115f7629d3a4903db6371299bf51566930076e447` บนฐานเดิม ยกเว้นบันทึกนี้ รูปและตัวอย่าง env ทั้ง test-verifier และ code-reviewer หยุดครั้งหนึ่งเพราะเครดิต workspace หมด เรียกซ้ำแล้วตรวจผ่านบนชุดเดียวกัน ไม่มี P0–P2 ที่ยืนยันค้าง อัปเดต Graphify เฉพาะไฟล์ที่เปลี่ยน ตรวจ hash ครบ 77 ไฟล์
+- **PASSED** ชุดที่ทดสอบ 92 ไฟล์ตรงกับ source ทั้งหมด Main รัน pnpm check 92/92, build dry-run, E2E 28/28, D1 จำลอง 6 migrations พร้อม reapply และ smoke 4 จุด ทุกคำสั่ง exit 0 รายละเอียดในตารางตรวจรับรวม
+- **NOT RUN** hosted Actions, branch protection, deployment, remote migration และการกู้คืนจริง
+
+### Findings ที่แก้แล้ว
+
+- **P1 A3** [ตัวแก้ไข](../web/features/bookmarks/EditDialog.tsx) เทียบชื่อและโน้ตตามรูปแบบบรรทัดของช่องกรอก [หน้าคลัง](../web/app/LibraryShell.tsx) รักษาหมวดเดิมเมื่อเมนูไม่ครบหรือโหลดช้า ตรวจ PATCH เฉพาะฟิลด์ที่เปลี่ยนและย้ายหมวดโดยตั้งใจ ทดสอบเพิ่มในสำเนาแยกเมื่อหมวด 3 เลื่อนจากตัวเลือกแรกไปท้ายรายการระหว่าง refresh ผ่านทั้งสอง viewport
+- **P2 A1** [ตั้งค่า](../web/features/settings/Settings.tsx) ใช้เพดานเดียวกันทั้งนำเข้าและส่งออก ไฟล์ JSON รวม manifest ขนาด 16,000,000 ไบต์ดาวน์โหลดได้ เกินหนึ่งไบต์แจ้งให้ใช้ /export ใน Telegram ทดสอบ UTF-8 ด้วย manifest จำลอง รวม A3 และ A1 พบอาการเดิม 8/8 ก่อนแก้ ผ่าน 8/8 หลังแก้
+- **P2 A2** [แถบคำสั่ง](../web/features/bookmarks/BulkBar.tsx) ให้กู้คืนทั้งชุดในถังขยะ ซ่อนย้ายและอ่านแล้วที่ API ปฏิเสธ ก่อนแก้ล้ม 2/2 หลังระบุปุ่มกู้คืนเฉพาะแถบและแก้ UI ผ่าน 2/2 [ทดสอบ API](../tests/integrity.test.ts) ยืนยัน 409 และข้อมูลเดิมครบเมื่อเลือกเฉพาะรายการลบหรือปะปนกับรายการปกติ
+- **ข้อจำกัด** ก่อนดาวน์โหลดยังรวมข้อมูลในหน่วยความจำ ไม่ได้จำลองกู้คืนคลังจริงขนาด 16 MB การส่งออกหลายส่วนผ่านบอตอาจนานหลายวันหากอาศัย cron อย่างเดียว และต้องเริ่มใหม่เมื่อข้อมูลเปลี่ยน การแก้ช่องแท็กเองยังใช้ช่องว่างแยกคำ
+
+## ประวัติการตรวจ Phase 0+A และ workflow ก่อนอนุมัติแก้
+
+| รายการ | ผลและหลักฐาน |
+| --- | --- |
+| Native agents | Codex CLI 0.163.0 อ่าน project config 2 คนพร้อมกัน ลึก 1 บน V1 ตรวจ discovery ด้วยไฟล์ซ้ำในสำเนาแยก runtime เรียกทั้งสาม role ตามชื่อได้จริง test-verifier ใช้ Sol Medium ส่วน code-reviewer และ release-reviewer ใช้ Astra High บทบาทหลังตรวจ capability เท่านั้น ยังไม่มี final release verdict |
+| การประสานงาน | test-verifier เทียบ hash สำเนารัน 92 ไฟล์ code-reviewer พบ P1 และ P2 ด้านล่าง การตรวจซ้ำครั้งแรกหยุดเพราะ workspace แจ้งเครดิตหมด หลังกลับมาทำต่อเรียกสองบทบาทโดยตรง ตรวจซ้ำ 4 ไฟล์ที่แก้ตรงกับ manifest ล่าสุด ผ่านเฉพาะส่วน CI/CD |
+| Graphify 0.9.114 | ตรวจความสดจาก hash 77 ไฟล์ รวม 346 nodes และ 1,561 edges ใช้ 0 API tokens บันทึก base, สถานะ working tree และ hashes ที่ graphify-out/source.json ซึ่ง Git ignore ตรวจ HTML แบบ offline ได้ 1 canvas ไม่มีคำขอภายนอก ขาด SQL parser 6 ไฟล์และไม่มีสัญลักษณ์ในโค้ด 8 ไฟล์ พบ 3 self-loops กับ 38 edges ที่รวมคู่ปลายทางเดียวกัน ตรวจ SQL, tests และ .github จากไฟล์จริง |
+| PASSED · exit 0 | pnpm check 91/91 ไม่มี skip, pnpm build dry-run Worker gzip 85.30 KiB, pnpm test:e2e 18/18, smoke บน loopback 4 จุด, local migrations 6/6 รันซ้ำไม่มีค้างและ foreign_key_check ว่าง ใช้หลักฐานเดิมทดสอบโค้ดเก่า 47/47 บน schema ใหม่ |
+| PASSED · exit 0 | actionlint 1.7.9 ครบ 3 YAML, Biome lint scripts ใหม่, node .github/release.mjs check, git diff --check และ staged diff check ชุด node --test .github/release.test.mjs จาก 5 ผ่าน 1 ล้มก่อนแก้ เป็น 6/6 หลังแก้ ทดสอบ privileged modes ทั้งสามถูกปฏิเสธเมื่อไม่มีบริบท GitHub |
+| FAILED · exit 1 | Playwright ชั่วคราวแยกจาก tests เดิม 2 กรณี × desktop/mobile ล้มเหลวครบ 4 ครั้ง แก้ในรอบ A3 ด้านบน |
+| NOT RUN | Verification บน committed candidate, hosted Actions, การตั้งค่าจริงของ environments และ secrets, deployment, remote migration และ rollback จริง |
+
+- **แก้ในขอบเขตแล้ว** P2 [release guard](../.github/release.mjs) ปฏิเสธ route, build hook, main, assets และ keep_vars ที่ไม่อนุมัติ เพิ่ม negative tests P2 [CI](../.github/workflows/ci.yml) เก็บเฉพาะภาพคลังจำลองเมื่อชุดทดสอบล้มเหลวและมีภาพจริง ระบุข้อจำกัดในคู่มือ P3 อัปเดตสถานะ workflow และผลตรวจในเอกสารนี้
+
+## Phase 0 · จุดเริ่มต้นและแผนย้อนกลับ
+
+สำเนา git archive แยกจาก .dev.vars และ D1 เดิม ใช้ Node 22.22.3, pnpm 10.34.3 install --offline --frozen-lockfile สำเร็จ ชุดเดิม check ผ่าน 47, build ผ่าน Vite และ Wrangler dry-run, Playwright ผ่าน 2, migration และ smoke ที่ localhost:8799 ผ่าน health, assets, ปฏิเสธ API/webhook ผิดสิทธิ์
+เพิ่ม tests/contracts.test.ts 2 และ tests/bot-characterization.test.ts 4 ผ่านก่อนย้าย ตรวจ cookie และ JSON, trash/restore, version, v1 round trip, ปุ่ม, update ซ้ำ, TTL, 429, timeout และปิด AI ส่วน replay/reload/revoke กับ cron ซ้อนมี tests/api และ automation เดิม
+
+[แผนผัง import และ public exports ก่อนย้าย](evidence/v2/imports-before.txt) และ [หลังย้าย](evidence/v2/imports-phase0.txt) รวม tests, scripts, dynamic imports และ config จุดเริ่ม Worker ยังเป็น api/index.ts มี named app และ default fetch/scheduled เหมือนเดิม Vite เริ่ม web/index.html ไม่มี runtime dependency เพิ่ม ย้อนการย้ายเป็นรายโมดูลตามตารางพร้อมแก้ import ผู้เรียกและรันชุดเดิม ไม่ย้อนไฟล์ทั้ง repo
+
+| เดิมใต้ api/ | ใหม่ใต้ api/ |
+|---|---|
+| index.ts | index.ts คง scheduled และ app.ts ประกอบ Hono ตามลำดับเดิม |
+| routes.ts, auth.ts | routes.ts, middleware/session.ts และ middleware/auth.ts |
+| bookmarks.ts | modules/bookmarks/{queries,writes,backup}.ts, modules/folders/tree.ts รวม SQL สร้างและย้ายหมวดจาก routes |
+| bot.ts, telegram.ts | integrations/telegram/{bot,card,transport}.ts |
+| automation.ts, feeds.ts | modules/automation/{automation,feeds}.ts |
+| ai.ts, shortcut.ts | modules/ai/ai.ts, integrations/ai/provider.ts และ modules/shortcut/save.ts |
+| jobs.ts, db.ts | jobs/{queue,metadata,export,ai}.ts และ database/db.ts |
+| url.ts, fetch.ts | คงไว้เป็น utility ใช้ร่วมหลายฟีเจอร์ |
+
+ตรวจ typecheck และชุดที่เกี่ยวข้องหลังย้าย Hono 21, bookmarks 23, bot 18, automation 4 และ AI/jobs 7 ผ่านแยกกัน (มีเทสต์ซ้ำระหว่างกลุ่ม) แก้ import type แบบ dynamic ของ Button ที่พบระหว่างย้ายและ mock ScheduledController.noRetry ใน benchmark โดยไม่แตะพฤติกรรมจริง
+ภาพบอต mock ก่อนปรับ ในเครื่อง `evidence/v2/bot-before.png` · [ผลก่อนปรับ 100/1k/10k](evidence/v2/perf-before.md)
+
+### Phase 0 · Mini App
+
+HEAD `1f3ec4c031b5cc6b9790c317add6c796e1eca7c3` สาขา develop เริ่มจาก working tree สะอาด ทดสอบบน Chrome จำลอง Telegram และดักทุกคำขอด้วย Playwright
+
+| เดิม | ใหม่ใต้ web/ |
+| --- | --- |
+| index.html → main.tsx | entry เดิม → app/App.tsx → app/LibraryShell.tsx |
+| main.tsx · โหลดรายการและเมนู | app/useLibraryData.ts เก็บ effect, debounce 250 ms และ live guard ส่วน query, page, selection, editing อยู่ใน LibraryShell |
+| main.tsx · Dashboard และ Stats | features/dashboard/Dashboard.tsx |
+| main.tsx · การ์ด, รายการ, แก้ไข, เลือกหลายรายการ | features/bookmarks/{BookmarkCard,BookmarkList,EditDialog,BulkBar}.tsx |
+| main.tsx · เมนูหมวดและค้นหา | features/folders/FolderTree.tsx และ features/search/SearchBar.tsx |
+| settings.tsx และ import.ts | features/settings/Settings.tsx และ features/settings/import.ts ใช้ dynamic import เดิม ผู้เรียก readImport ภายนอกอยู่ใน tests/{ui,review,shortcut}.test.ts |
+| client.ts | services/client.ts ส่งออก start, api และ services/telegram.ts ส่งออก tg, prepareTelegram |
+| style.css | styles/style.css โหลดจาก main.tsx |
+
+ตรวจ import จาก entry, tests, config และ scripts แล้ว เส้นทางจาก app ไป features ไป services หรือ shared ไม่มีวงจร ไม่มี dependency เพิ่ม ใช้เฉพาะ component ตาม feature ที่มีผู้ใช้งานจริง ไม่มี UI กลางที่ใช้ร่วมหลาย feature
+
+#### ผลตรวจเว็บ
+
+- ก่อนและหลัง `pnpm exec vite build` ผ่าน มีคำเตือนเดิมของ lucide-react เรื่อง use client
+- ขนาดไฟล์จริง JS หลัก 243547 → 244636 bytes (+1089) จากการแยก component และส่ง props, CSS 10332 → 10351 bytes (+19) จาก Tailwind สแกนแหล่งใหม่, import chunk 166664 bytes เท่าเดิม JS หลัก gzip 77.32 → 77.80 kB
+- `pnpm exec playwright test tests/library.spec.ts` ผ่าน 2/2 ก่อนและหลัง ตรวจ themeChanged, ค้นหาไทย, แบ่งหน้า, ปุ่ม /, Enter, Esc และคืน focus, แก้โน้ต, เลือกสองรายการ, drag บน desktop, เลือกหมวดบน mobile, openLink และหมด session ตรวจผลที่บันทึกใน mock ด้วย
+- คำขอเริ่มต้นที่วัดจริง 10 → 10 ทั้งสอง viewport นับ HTML, JS, CSS, Telegram script จำลอง รวม 4 และ API 6 ครั้ง (POST session 401 → POST session/reload สำเร็จ, GET folders, tags, stats, bookmarks) ทดสอบกรณี reload จึงมี POST สองครั้ง
+- ภาพจาก 11 รายการจำลอง เวลา 2026-05-18T03:00:00Z ใน docs/evidence/v2/web0-{before,after}-{mobile,desktop}-{light,dark}.png ตรงกันระดับ byte ทั้ง 4 คู่ ตรวจด้วยตาแล้วทั้ง 390×844 และ 1366×900 ข้อความไทย ปุ่ม และการ์ดที่ปรากฏใน viewport แสดงตามเดิม
+- รอบแรก Chrome ใน sandbox หยุดด้วย SIGABRT จึงใช้โปรไฟล์ชั่วคราวภายนอก sandbox ชุดทดสอบใหม่แก้ locator ที่ซ้ำกับคำว่า “ถัดไป” ในเนื้อหา และตรวจปุ่มเมนูที่ซ่อนบนมือถือ พร้อมคลิกเพื่อเปิดฟอร์มซ้ำหลังตรวจ Esc และการคืน focus
+- `pnpm typecheck` ผ่านหลังแก้ import ของ tests ทั้งสามไฟล์ ช่วงย้ายไฟล์พบ TS2307 ก่อนแก้ path ส่วน `pnpm exec biome` หยุดผิดปกติ ตรวจซ้ำด้วย binary Biome 2.6.12 โดยตรง `lint --diagnostic-level=warn web tests/library.spec.ts` ผ่าน 19 ไฟล์
+- หลังย้าย `pnpm exec playwright test --output /private/tmp/mindcache-web0-all` ผ่าน 4/4 ทั้ง app.spec.ts และ library.spec.ts สอง viewport รวม import/export กับ D1 จำลอง
+- ยังต้องตรวจ Telegram บนอุปกรณ์จริง การทดสอบใช้ข้อมูลจำลองทั้งหมด
+
+### ผลตรวจรวม Phase 0
+
+pnpm check 53/53, pnpm build (Worker gzip 78.84 → 79.06 KiB จากการแยกไฟล์), pnpm test:e2e 4/4, smoke สำเนา local และ git diff --check ผ่าน แก้ lint import type แล้วตรวจ Biome ตรง 69 ไฟล์และ typecheck ผ่าน ไม่มี schema เปลี่ยน ทวนกราฟ import ไม่มีวงจรหรือ import ข้ามชั้นต้องห้าม เปรียบเทียบ benchmark 42 กลุ่ม × 20 ครั้ง พบจำนวน HTTP, calls, SQL, แผนและ rows written ตรงกันทุกกลุ่ม ต่างเฉพาะช่วง rows read ของ random ที่ขึ้นกับการสุ่ม
+
+## Phase A · เกณฑ์ตรวจรับและการแก้บั๊ก
+
+ตารางนี้อ้างไฟล์เดิมที่ฐาน 1f3ec4c และบรรทัดทดสอบใน working tree ทดสอบอาการก่อนแก้และตรวจซ้ำกับ D1 จำลอง
+
+| ระดับ | ปัญหาเดิมและผลกระทบ | สิ่งที่แก้และหลักฐาน |
+| --- | --- | --- |
+| P0 A1 | api/jobs.ts:41–73 อ่านรายการซ้ำแยก JSON/CSV จึงอาจได้ #12 แทน #2 หรือข้อมูลสองไฟล์ไม่ตรงกัน api/bookmarks.ts:462 ส่งหน้าว่างท้ายชุดเมื่อครบสิบ | [export](../api/modules/bookmarks/export.ts) ตรึง owner, revision และ ID สูงสุด อ่าน 11 ส่ง 10 เก็บ payload บอตต่อส่วนเพื่อ retry ตรวจ revision ก่อนส่งและก่อนปิดชุด แยก failed กับ unknown ทดสอบ 0/1/9/10/11/20/21 ตรวจทั้งค่ารายแถวและ manifest รวมเพิ่ม แก้ purge แท็ก ย้าย parent หมดอายุ 429 และ timeout ใน tests/export.test.ts:38–232,345–ท้ายไฟล์ |
+| P1 A2 | web/main.tsx:207 วน PATCH ทำให้แถวแรกเปลี่ยนก่อนเจอ version เก่า ชุดทดสอบ endpoint ใหม่เริ่มที่ 404 | [bulk](../api/modules/bookmarks/bulk.ts) ใช้ UPDATE RETURNING ครั้งเดียว ตรวจเจ้าของ หมวด สถานะ และ version ผ่าน CTE ที่ materialize ครั้งเดียว ทุกแถวสำเร็จหรือ 409 ทั้งชุด ตรวจ stale ต้น กลาง ท้าย ID ซ้ำ ข้าม owner และสองคำขอพร้อมกันที่ชนะเพียงหนึ่งใน tests/integrity.test.ts:11,184 และ tests/upgrade.test.ts:217 |
+| P1 A3 | web/main.tsx:597 กับ api/bookmarks.ts:542 ส่งค่าที่ไม่ได้เปลี่ยนแล้วตั้ง manual ทั้งแถว งาน api/jobs.ts:15 อาจเขียนทับการแก้ระหว่างรอเว็บ | [edit](../api/modules/bookmarks/writes.ts) ตรวจ diff ซ้ำหลัง normalize ฝั่ง server ส่วน [metadata](../api/jobs/metadata.ts) ตรวจล็อกชื่อและหมวดแยกกัน ณ จังหวะเขียน แก้โน้ตยังเติมชื่อได้ ตรวจแท็กซ้ำและเพดาน 20 ใน tests/integrity.test.ts:102,120 และ tests/library.spec.ts:543 |
+| P1 A4 | api/bot.ts:81–112 ใช้ conversation ช่องเดียวและถือว่า 10 แถวต้องมีหน้าต่อ เปิดเมนูแล้วการแก้โน้ตหาย | [listPage](../api/modules/bookmarks/queries.ts) เพิ่ม paged=1 คง array เดิม แยก random และ export แยก [page และ consent](../api/integrations/telegram/contexts.ts) ด้วย owner, purpose, ref และ TTL 10 นาที ผูก consent กับ provider และ epoch ใช้ครั้งเดียว ตรวจเมนูสลับกัน ข้อความ ลิงก์ caption หมดอายุ /cancel และ retry ใน tests/retry.test.ts:41–ท้ายไฟล์ และ tests/integrity.test.ts:142 |
+| P1 A5 | api/ai.ts:290,335 รอผลแล้วเขียน suggestion แม้สิทธิ์หรือรายการเปลี่ยน api/bot.ts:162 อ่านสถานะจากข้อความ | [บริการ AI](../api/modules/ai/ai.ts) ใช้ typed state ตรวจซ้ำที่ conditional write ทั้ง cache hit/miss ก่อนส่งและตอนกดปุ่ม ผูก ref กับผลและ version แยกบัญชีต้นทุนจากสิทธิ์แสดงผล ตรวจปิด เปลี่ยน epoch, provider, auto, edit, trash, ปุ่มเก่า cache และแข่งจองงบใน tests/consent.test.ts:42,99,167,275 ใช้ mock เท่านั้น |
+
+### ผลรีวิวและตรวจซ้ำ
+
+ทวน diff เทียบ develop รวมไฟล์ใหม่ ตรวจร่วมกับผู้รีวิวแยกแบบอ่านอย่างเดียวและจำลองอาการที่ยืนยันได้ในเครื่อง ข้อด้านล่างแก้ในขอบเขต A แล้ว
+
+| ระดับ | ตำแหน่งที่แก้ | สาเหตุ หลักฐาน ผลกระทบ และการแก้ |
+| --- | --- | --- |
+| P1 | migrations/0006_state.sql:20 | Worker เก่าไม่รู้จักคอลัมน์ล็อก ทำให้ชื่อที่ตั้งเองกลายเป็น Public หลัง enrich เพิ่ม trigger จับเฉพาะฟิลด์ที่เปลี่ยนในช่วงเปลี่ยนรุ่น ตรวจ tests/integrity.test.ts:203 |
+| P1 | web/features/bookmarks/EditDialog.tsx:14 | ฟอร์มแยกแท็กนำเข้า “อ่าน ทีหลัง” เป็นสองแท็กตอนแก้โน้ต พบ PATCH เกินจริงทั้งสอง viewport ข้ามการแยกถ้าข้อความแท็กเดิมไม่เปลี่ยน ตรวจ tests/library.spec.ts:524 |
+| P2 | api/modules/bookmarks/bulk.ts:25 | การย้ายชุดผสมเปลี่ยนแถวที่อยู่ปลายทางเป็น manual แล้วล็อกหมวดโดยไม่จำเป็น รักษา source และล็อกเดิมของแถวนั้น คงเพิ่ม version ครั้งเดียวตามสัญญา bulk ตรวจ tests/integrity.test.ts:80 |
+| P2 | api/modules/bookmarks/queries.ts:109 | เมนูเก่าใช้ offset แล้วไปหน้าสามไม่ได้ เก็บ offset เฉพาะการอ่านแบบเดิมแล้วเปลี่ยนเป็น cursor ตรวจ 21 รายการใน tests/integrity.test.ts:172 และ tests/retry.test.ts:69 |
+| P2 | api/jobs/export.ts:67,110,270 | การสร้างงานต่อไปล้มสามครั้งแล้วผู้ใช้ไม่ได้รับแจ้ง การตรวจซ้ำพบ 429 ของข้อความแรกใช้จำนวนครั้งที่หมดแล้ว แยก export_notice และบันทึกพร้อมปิด run และล้าง payload จำลอง SQL abort และ retry_after 300 วินาทีใน tests/export.test.ts:233 |
+| P2 | migrations/0005_export.sql:18 และ api/modules/bookmarks/queries.ts:88 | ดัชนีเดิมจัดตามสถานะก่อน ID ต้อง sort ทั้งคลัง ใน fixture 1,000 รายการอ่าน 2,798 แถว เพิ่ม index แล้วเหลือ 123 เพราะยังเริ่มที่ขอบบนเดิม จึงรวมขอบบนกับ ID ก่อนหน้าเป็นค่าเดียว ตรวจ SQL จริงใน tests/upgrade.test.ts:173 ว่าอ่านต่ำกว่า 100 แถว คืน ID 899–889 และไม่ sort พร้อมตรวจเพดาน 50 และ 0 |
+| P3 | api/index.ts:19 และ api/jobs/export.ts:272 | เอกสารรุ่นเก่าที่ค้าง sending ไม่มีงานปิดชุด จึงเงียบเมื่อ lease หมด บันทึก unknown และเข้าคิวแจ้งเจ้าของโดยไม่ส่งเอกสารซ้ำ ตรวจทั้งงาน pending และหมด lease ใน tests/export.test.ts:280,304 |
+
+### Phase A · Mini App
+
+| รหัส | โค้ดและการตรวจ |
+| --- | --- |
+| A1 | settings/export.ts ส่ง part ตาม run เดียว ตรวจ SHA-256 และ manifest ครบก่อนดาวน์โหลด JSON v1 ทดสอบ 409 และ manifest ไม่ตรงแล้วไม่มีไฟล์ ทดสอบ retry และส่งออกหนึ่งส่วนกลับเข้า importer ได้ |
+| A2 | LibraryShell ส่ง POST /bookmarks/bulk ครั้งเดียวจากแถบเลือกหลายรายการพร้อม version ทดสอบ conflict ไม่เปลี่ยนรายการและยังเห็นว่ารายการใดถูกเลือก |
+| A3 | EditDialog normalize ค่าและส่ง diff เท่านั้น ข้าม PATCH เมื่อไม่มีผลต่าง แจ้งเมื่อเกิน 20 แท็ก ทดสอบโน้ตที่มีช่องว่างและกรณีแท็กซ้ำ |
+| A4 | useLibraryData ใช้ paged=1 เก็บ cursor สำหรับถัดไปและย้อนกลับ คืนหน้าก่อนเมื่อหน้าปัจจุบันว่าง ทดสอบลบรายการสุดท้ายจากหน้าสองแล้วกลับหน้าที่มี 10 รายการโดยปิดปุ่มถัดไป |
+| A5 | Settings แสดงสถานะเปิดและอัตโนมัติจาก aiState พร้อมสถานะข้อความของ API ปุ่มปิด AI ยังใช้งานได้เพื่อถอนความยินยอมเมื่อระบบแสดงว่า AI ไม่พร้อม |
+
+- Red ก่อนแก้ UI รัน Chrome mock desktop 6 กรณี ล้มเหลวทั้ง 6 รายการใน /private/tmp/mindcache-web-a-red เช่น PATCH ส่งฟิลด์ที่ไม่ได้แก้ ส่ง bulk เป็น PATCH ทีละรายการ และหน้าสองค้างหลังลบ
+- Green `pnpm exec playwright test tests/library.spec.ts --output /private/tmp/mindcache-web-a-final` ผ่าน 14/14 รวม 390×844 และ 1366×900 และ typecheck เฉพาะ frontend ผ่าน
+- ตรวจ `pnpm exec vite build` และ Biome binary ใน web, tests/library.spec.ts, tests/app.spec.ts แล้วผ่าน คำเตือน Vite เดิมมาจาก lucide-react
+- การตรวจใช้ข้อมูลจำลองและปิดคำขอภายนอก ยังไม่ได้ตรวจใน Telegram จริง
+
+### การตรวจรับรวมหลังแก้และตรวจซ้ำ
+
+| การตรวจ | ผลในเครื่อง |
+| --- | --- |
+| pnpm check | ผ่าน lint 78 ไฟล์, TypeScript strict และ Node 92/92 ไม่มี skip หรือ todo รวม regression tests เดิม |
+| pnpm build | ผ่าน Vite และ Wrangler dry-run ฝั่งเว็บ JS หลัก gzip 79.64 kB และ Worker gzip 85.30 KiB ขนาดเพิ่มจาก Phase 0 เพราะเพิ่ม export, bulk, cursor และ consent มีคำเตือน directive เดิมของ lucide-react |
+| pnpm test:e2e | 28/28 บน Chrome จำลอง desktop 1366×900 กับ mobile 390×844 รวม D1, ดาวน์โหลด JSON สองส่วน, การแก้โน้ตที่มีแท็กหลายคำ และข้อผิดพลาดระหว่างโหลด |
+| ภาพและพฤติกรรม | เปรียบเทียบไฟล์ภาพหน้าแรกทั้งสองธีมกับ Phase 0 ตรงกันทั้ง 4 คู่ มือถือ ในเครื่อง `evidence/v2/web0-after-mobile-light.png` · เดสก์ท็อป ในเครื่อง `evidence/v2/web0-after-desktop-dark.png` · บอตก่อน ในเครื่อง `evidence/v2/bot-before.png` · บอตหลัง ในเครื่อง `evidence/v2/bot-after.png` ภาพบอตสร้างจาก payload จำลอง |
+| Wrangler local และ smoke | สำเนาใหม่ไม่มี .dev.vars ใช้ LOCAL_ONLY และ fixture บน 127.0.0.1:8799 ผ่าน health, assets และการปฏิเสธ API/webhook ผิดสิทธิ์ ติดตั้งครบ 6 migrations รันซ้ำไม่มีค้าง foreign_key_check ว่าง |
+| Upgrade และ recovery | tests/upgrade.test.ts:31 สำรองฐานที่มีข้อมูล 0001–0003 กู้ลงที่ใหม่เทียบทุกคอลัมน์เดิม เพิ่ม 0004 และ token จำลองก่อนอัปเกรด 0005–0006 ตรวจ owner, version, งบ, คิวและความสัมพันธ์ ทดสอบ DDL และ DML ล้มกลาง batch แล้วไม่เขียนบางส่วน foreign_key_check ว่าง Miniflare ปฏิเสธ integrity_check จึงเปิดไฟล์ SQLite หลังปิดฐานแบบอ่านอย่างเดียว ได้ ok |
+| รองรับโค้ดเก่า | ใช้ git archive ของ 1f3ec4c กับ schema 0001–0006 ในสำเนาแยก pnpm test เดิมผ่าน 47/47 เปลี่ยนเฉพาะการแยก statement ใน test fixture ให้รองรับ trigger ไม่แก้ Worker เก่าหรือ assertions |
+| ตรวจโค้ดและ Git | ทวนการจองงาน การแจ้ง 429 หลังหมด retry การเปลี่ยน version และขอบเขต SQL หลังแก้ ตรวจ import ทั้ง 73 ไฟล์ ไม่มีวงจรหรือการข้ามชั้นที่ห้าม ไม่มีการเพิ่ม dependency หรือแก้ wrangler.jsonc ตรวจ git diff --check รวมตรวจไฟล์ใหม่แยกต่างหาก |
+
+[ผลวัด Phase A และแบบประมาณการ](evidence/v2/perf-a.md) ใช้ข้อมูล 100/1,000/10,000 รายการ 17 กรณีต่อขนาด วัด 20 รอบหลังอุ่นเครื่อง ที่ 10,000 รายการการเพิ่มดัชนีลดการอ่านส่วนแรกของ export V2 จาก 42,047 เป็น 2,059 แถว การนำเข้า 10 รายการขั้นเขียนเพิ่มจาก 153 เป็น 213 แถวเทียบ baseline เมื่อรวม trigger และดัชนี
+
+### ความเสี่ยงและการย้อนกลับ
+
+- D1 กับ Telegram ทำธุรกรรมร่วมกันไม่ได้ ถ้าข้อมูลเปลี่ยนระหว่างส่ง อาจได้รับเอกสารหรือ manifest ก่อนข้อความแจ้งไม่ครบ เมื่อได้รับแจ้งให้ส่งออกใหม่ การแจ้งยังขึ้นกับ D1 และ Telegram พร้อมใช้งาน หากไม่ทราบผลการส่งจะไม่ส่งซ้ำอัตโนมัติ
+- JSON v1 ใช้กู้บุ๊กมาร์กและ path เท่านั้น ไม่ครอบคลุมฐานเต็ม รุ่นเดิมที่เรียก after ไม่รับประกันความต่อเนื่องข้ามหน้า ควรใช้ Mini App ที่ตรวจ manifest ปุ่ม AI เก่าที่ไม่มี ref ใช้แทนคำแนะนำใหม่ไม่ได้
+- ยังไม่ได้ทดสอบ Telegram หรือ iPhone จริง ไม่ได้วัด CPU, การใช้โควตา, ขนาดฐานจริง และระบบ CI ภายนอก งานนำเข้า 10,000 รายการในวันเดียวมีแนวโน้มเกิน Free Tier แม้ปิด AI การอ่านหมวดทุกส่วนและการแบ่งไฟล์ขนาดใหญ่เป็นงานในแผนภายหลัง
+- ก่อนเปลี่ยนระบบจริง ต้องอนุมัติแยกตามงาน ตรวจฐานและโควตา สำรอง SQL เต็มและซ้อม [restore](RESTORE.md) แยก ตรวจงานค้าง แล้วใช้ 0005 ต่อด้วย 0006 ก่อน Worker รุ่นใหม่ ปิด AI และ fetch ต่อไป ตรวจ smoke, owner, คิว และการแจ้งเตือนหลังเปลี่ยน
+- หากมีปัญหาให้หยุดรับงานใหม่และตรวจคิวก่อนย้อน Worker ห้ามให้รุ่นเดิมอ่านงาน export หรือ AI รูปแบบใหม่ที่ยังค้าง เก็บ schema แบบเพิ่มไว้ ถ้าย้อนแอปไม่ปลอดภัยให้แก้ไปข้างหน้า ไม่ DROP ไม่คืนฐานเก่าทับข้อมูลใหม่ การทดสอบ 47 ข้อไม่ได้รับรองการรันคิวผสมทุกสถานะ
+
+### Atomic commits ในเครื่อง
+
+ตรวจแต่ละชุดตามลำดับ dependency บนสำเนาแยก ชุด 1–8 ผ่าน pnpm check จำนวน 53, 53, 65, 79, 91, 91, 91 และ 92 ข้อตามลำดับ พร้อม build และ Playwright จำนวน 4, 4, 4, 4, 18, 24, 26 และ 28 กรณี ชุด 3 Chrome ปิดระหว่างทดสอบ mobile ครั้งแรก รันชุดเดิมซ้ำผ่าน 4/4 ชุดเครื่องมือและ CI ตรวจ TOML, actionlint และ release guards 6/6
+
+1. `8cf702f refactor(core): separate Worker and Mini App modules with characterization tests`
+2. `c4f0206 feat(db): add export revisions, bookmark locks and bot context storage`
+3. `2836e49 fix(export): verify paged backups and keep delivery on one revision`
+4. `121f9bb fix(bot): preserve conversation state and guard asynchronous updates`
+5. `8950c5a fix(library): apply bulk edits atomically and preserve field-level changes`
+6. `5b70cfb fix(editor): preserve missing folders and multiline values on unrelated edits`
+7. `901ae01 fix(export): prevent downloads exceeding the import byte limit`
+8. `76f1607 fix(trash): offer only restore for bulk selections`
+9. `03c68fb chore(agents): configure independent reviews and exclude local artifacts`
+10. `bcfa9f0 ci: verify candidates and gate deployment on the same release SHA`
+11. `aabc170 ci(db): require explicit approval for production migrations`
+12. `docs: record phase 0 and A verification and engineering workflow`
+
+ตรวจ SHA และผลทดสอบจาก HEAD ของชุดเอกสารสุดท้ายในรายงานส่งมอบเพื่อไม่ต้องแก้ commit ย้อนหลัง
+
+**Proposed PR title**
+
+MindCache V2 Phase 0+A — แยกโมดูล ป้องกันข้อมูลคลาดเคลื่อน และเพิ่ม CI/CD ที่ต้องผ่านการอนุมัติ
+
+**Proposed PR description**
+
+- จาก feat/v2-phase-0-a เข้า develop แยก Worker และ React ตามฟีเจอร์ รักษาสิทธิ์ owner, Shortcut และ API เดิม เพิ่ม export ที่ตรวจ revision, atomic bulk, cursor และการตรวจ consent รวม 0005_export และ 0006_state
+- เพิ่ม native agents, required check และ gate สำหรับ release แยก migration ออกจาก deploy ไม่เพิ่ม runtime dependency ประเมิน queries และภาระการเขียนจาก triggers ตามผลวัดด้านบน
+- ทดสอบในเครื่อง 92/92 และ Chrome 28/28 ผ่านการตรวจซ้ำของทั้งสองบทบาท หากต้องย้อนรุ่นให้ตรวจงานค้างและ compatibility ก่อน คง schema ตาม [แผนกู้คืน](RESTORE.md)
+
+**ขั้นตอนถัดไป** รอเจ้าของตรวจผลและอนุมัติแยกตาม [Git workflow](guidelines/git-workflow.md) ยังไม่มีการเผยแพร่หรือเริ่ม Phase B

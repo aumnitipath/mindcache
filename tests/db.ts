@@ -1,7 +1,7 @@
 import { Miniflare } from "miniflare";
 import { readFileSync, readdirSync } from "node:fs";
 import { after } from "node:test";
-import type { Env } from "../api/db";
+import type { Env } from "../api/database/db";
 export const migrations = readdirSync("migrations")
 	.filter((f) => f.endsWith(".sql"))
 	.sort();
@@ -9,7 +9,7 @@ export async function migrate(DB: D1Database, files: string[]) {
 	for (const file of files)
 		await DB.batch(
 			readFileSync("migrations/" + file, "utf8")
-				.split(";")
+				.split(/;(?!\s*END\s*;)/i)
 				.filter((x) => x.trim())
 				.map((x) => DB.prepare(x)),
 		);

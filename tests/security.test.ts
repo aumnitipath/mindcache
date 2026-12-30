@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import { app } from "../api/index";
 import { fixture } from "./db";
 import { metadata, publicFetch } from "../api/fetch";
-import { sql } from "../api/db";
+import { sql } from "../api/database/db";
 import { parse } from "../api/url";
-import { save, csv, backup } from "../api/bookmarks";
+import { save } from "../api/modules/bookmarks/writes";
+import { csv, backup } from "../api/modules/bookmarks/backup";
 test("webhook secret, body cap, rollback and retry", async () => {
 	const e = await fixture();
 	const request = (body: string, secret = "fake") =>

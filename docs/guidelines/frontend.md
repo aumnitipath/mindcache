@@ -6,9 +6,11 @@
 
 ## ปัจจุบัน
 
-[main.tsx](../../web/main.tsx) มี App, LibraryApp และ Dashboard ใช้ React hooks เก็บตัวกรอง รายการและสถานะหน้าจอ มี debounce 250 ms เมื่อมีคำค้น [settings](../../web/settings.tsx) จัดการนำเข้าและตั้งค่า ส่วน [import](../../web/import.ts) แปลงข้อมูล Vite ใช้ base /app/ และ [style.css](../../web/style.css) นำเข้า Tailwind
+[main.tsx](../../web/main.tsx) mount [App](../../web/app/App.tsx) และ [LibraryShell](../../web/app/LibraryShell.tsx) ซึ่งเรียก [useLibraryData](../../web/app/useLibraryData.ts) และ [Dashboard](../../web/features/dashboard/Dashboard.tsx) ใช้ React hooks เก็บตัวกรอง รายการและสถานะหน้าจอ มี debounce 250 ms เมื่อมีคำค้น [settings](../../web/features/settings/Settings.tsx) จัดการนำเข้าและตั้งค่า ส่วน [import](../../web/features/settings/import.ts) แปลงข้อมูล Vite ใช้ base /app/ และ [style.css](../../web/styles/style.css) นำเข้า Tailwind
 
-[client](../../web/client.ts) อ่าน Telegram.WebApp.initData เรียก ready และ expand ตามธีมผ่าน themeChanged ลอง session แล้ว session/reload เก็บ token ในหน่วยความจำ เมื่อได้ 401 จะล้าง token และส่ง logout ส่วน 409 แจ้งให้โหลดใหม่
+[Telegram adapter](../../web/services/telegram.ts) ดูแล WebApp, ready, expand และ themeChanged ส่วน [client](../../web/services/client.ts) ใช้ initData ลอง session แล้ว session/reload เก็บ token ในหน่วยความจำ เมื่อได้ 401 จะล้าง token และส่ง logout ส่วน 409 แจ้งให้โหลดใหม่
+
+รายการใช้ cursor stack และล้างเมื่อเปลี่ยนตัวกรอง ถ้าหน้าว่างให้ย้อนกลับ การแก้ฟอร์มส่งเฉพาะส่วนที่เปลี่ยนหลัง trim เทียบชื่อและโน้ตกับค่าที่ช่องกรอกแสดงหลังปรับตัวขึ้นบรรทัดใหม่ คงตัวเลือกหมวดเดิมไว้แม้เมนูโหลดช้าหรือไม่มีหมวดนั้น หน้าจอหลายรายการส่ง bulk ครั้งเดียวและคงตัวเลือกที่ใช้ได้เมื่อโหลดใหม่หลัง conflict ในถังขยะให้แสดงเฉพาะคำสั่งกู้คืนบนแถบเลือกหลายรายการ ตรวจ [checksum และ manifest](../../web/features/settings/export.ts) ก่อนสร้างไฟล์ JSON v1 ตรวจจำนวนไบต์ของ Blob ทั้งไฟล์เทียบเพดานนำเข้า 16,000,000 ไบต์ หากเกินให้แนะนำ /export ผ่าน Telegram ห้ามใช้ไฟล์ดังกล่าวแทนสำเนา SQL ทั้งฐาน
 
 ## ข้อกำหนด
 

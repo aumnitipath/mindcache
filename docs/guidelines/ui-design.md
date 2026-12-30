@@ -6,7 +6,7 @@
 
 ## ปัจจุบัน
 
-[CSS ปัจจุบัน](../../web/style.css) ใช้สีเขียว #096c59 ในธีมสว่าง ฟอนต์ระบบ 15px และ media query ที่ 1120 และ 780px [LibraryApp](../../web/main.tsx) มี Grid/List เมนูหมวดและ Dashboard [Playwright](../../playwright.config.ts) กำหนดเพียงสอง viewport
+[CSS ปัจจุบัน](../../web/styles/style.css) ใช้สีเขียว #096c59 ในธีมสว่าง ฟอนต์ระบบ 15px และ media query ที่ 1120 และ 780px [LibraryShell](../../web/app/LibraryShell.tsx) มี Grid/List เมนูหมวดและ Dashboard [Playwright](../../playwright.config.ts) กำหนดเพียงสอง viewport
 
 ## ข้อกำหนด
 

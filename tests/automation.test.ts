@@ -9,10 +9,11 @@ import {
 	feedItems,
 	ingest,
 	nextSunday,
-} from "../api/automation";
-import { get, save } from "../api/bookmarks";
-import { sql } from "../api/db";
-import { Delivery } from "../api/telegram";
+} from "../api/modules/automation/automation";
+import { get } from "../api/modules/bookmarks/queries";
+import { save } from "../api/modules/bookmarks/writes";
+import { sql } from "../api/database/db";
+import { Delivery } from "../api/integrations/telegram/transport";
 const now = Date.parse("2027-01-31T16:55:00Z");
 test("Bangkok rounding and weekly schedule", () => {
 	assert.equal(clock("2027-01-31 23:59"), now + 300000);

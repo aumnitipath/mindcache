@@ -1,13 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fixture, migrate, migrations } from "./db";
-import { webhook } from "../api/bot";
-import { type Env, hash, sql } from "../api/db";
+import { webhook } from "../api/integrations/telegram/bot";
+import { type Env, hash, sql } from "../api/database/db";
 import { app } from "../api/index";
-import { backup, get, list, merge } from "../api/bookmarks";
-import { readImport } from "../web/import";
-import { drain } from "../api/jobs";
-import { aiCommand } from "../api/ai";
+import { backup } from "../api/modules/bookmarks/backup";
+import { get, list } from "../api/modules/bookmarks/queries";
+import { merge } from "../api/modules/bookmarks/writes";
+import { readImport } from "../web/features/settings/import";
+import { drain } from "../api/jobs/queue";
+import { aiCommand } from "../api/modules/ai/ai";
 import { signed } from "./signed";
 
 async function command(

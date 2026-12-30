@@ -1,49 +1,41 @@
-import { Hono } from "hono";
-import { cron } from "./automation";
-import { webhook } from "./bot";
-import { configured, type Env } from "./db";
-import { Invalid } from "../shared/validation";
-import { limited } from "./fetch";
-import { drain } from "./jobs";
-import { telegram } from "./telegram";
-import { api } from "./routes";
-import { shortcutRequest } from "./shortcut";
-export const app = new Hono<{ Bindings: Env }>();
-app.onError((err, c) =>
-	c.json({ error: "ทำรายการไม่สำเร็จ" }, err instanceof Invalid ? 409 : 500),
-);
-// Native Shortcuts have no browser Origin. Only this exact POST uses the save-only token.
-app.post("/api/shortcut/save", (c) => shortcutRequest(c.env, c.req.raw));
-app.route("/api", api);
-app.get("/healthz", (c) => c.json({ ok: true }));
-app.post("/telegram/webhook", async (c) => {
-	const e = c.env;
-	if (
-		!configured(e) ||
-		c.req.header("X-Telegram-Bot-Api-Secret-Token") !== e.WEBHOOK_SECRET
-	)
-		return c.body(null, 403);
-	let data: Parameters<typeof webhook>[1];
-	try {
-		data = JSON.parse(await limited(c.req.raw.body, 65536));
-	} catch {
-		return c.body(null, 400);
-	}
-	if (await webhook(e, data, telegram(e)))
-		c.executionCtx.waitUntil(drain(e).catch(() => {}));
-	return c.body(null, 204);
-});
+import { cleanupExports } from "./modules/bookmarks/export";
+import { app } from "./app";
+import { configured, type Env, owner, sql } from "./database/db";
+import { cron } from "./modules/automation/automation";
+import { drain } from "./jobs/queue";
+import { telegram } from "./integrations/telegram/transport";
+export { app };
 export default {
 	fetch: app.fetch,
 	async scheduled(_controller: ScheduledController, e: Env) {
 		if (configured(e)) {
+			const now = Date.now();
 			await e.DB.batch([
+				e.DB.prepare("DELETE FROM bot_contexts WHERE expires<=?").bind(
+					Date.now(),
+				),
 				e.DB.prepare("DELETE FROM sessions WHERE expires<=?").bind(Date.now()),
 				e.DB.prepare("DELETE FROM previews WHERE expires<=?").bind(Date.now()),
-				e.DB.prepare(
-					"UPDATE jobs SET state='unknown' WHERE state='sending' AND lease<=?",
-				).bind(Date.now()),
+				// V1 documents have no dependent job to report unknown delivery.
+				// Queue one notice for the owner in the same transaction as expiry.
+				sql(
+					e,
+					`INSERT OR IGNORE INTO jobs(job_key,owner_id,kind,payload,due)
+					SELECT 'expired:'||job_key,owner_id,'export_notice','{}',? FROM jobs
+					WHERE owner_id=? AND state='sending' AND lease<=? AND kind='document'
+					AND json_extract(payload,'$.run') IS NULL LIMIT 1`,
+					now,
+					owner(e),
+					now,
+				),
+				sql(
+					e,
+					"UPDATE jobs SET state='unknown' WHERE owner_id=? AND state='sending' AND lease<=?",
+					owner(e),
+					now,
+				),
 			]);
+			await cleanupExports(e);
 			await cron(e);
 			await drain(e, telegram(e), Date.now(), 1);
 		}

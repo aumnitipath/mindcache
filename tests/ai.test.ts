@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fixture } from "./db";
-import { aiCommand, suggest } from "../api/ai";
-import { save } from "../api/bookmarks";
-import { sql } from "../api/db";
+import { aiCommand, suggest } from "../api/modules/ai/ai";
+import { save } from "../api/modules/bookmarks/writes";
+import { sql } from "../api/database/db";
 test("AI fail closed and atomic budget", async () => {
 	const e = await fixture();
 	const rows = await save(e, 5, {

@@ -1,0 +1,73 @@
+api/app.ts → ./integrations/telegram/bot, ./database/db, ../shared/validation, ./fetch, ./jobs/queue, ./integrations/telegram/transport, ./routes, ./modules/shortcut/save | app
+api/database/db.ts → – | Env, sql, all, owner, activeShortcut, configured, settings, job, hash, maxJobAttempts, Job
+api/fetch.ts → ../shared/validation, ../shared/url | permitted, limited, Send, publicFetch, metadata
+api/index.ts → ./modules/bookmarks/export, ./app, ./database/db, ./modules/automation/automation, ./jobs/queue, ./integrations/telegram/transport | app, default
+api/integrations/ai/provider.ts → ../../database/db, ../../url | maxOutput, instructions, Provider, invoke
+api/integrations/telegram/bot.ts → ../../modules/automation/automation, ../../modules/ai/ai, ../../modules/bookmarks/writes, ../../modules/folders/tree, ../../modules/bookmarks/queries, ./card, ./contexts, ../../database/db, ../../../shared/validation, ../../url, ../../modules/shortcut/save, ./transport | webhook
+api/integrations/telegram/card.ts → ../../../shared/bookmarks, ./transport | card
+api/integrations/telegram/contexts.ts → ../../database/db, ../../../shared/validation, ../../modules/bookmarks/queries | remember, readContext, beginEdit, cancelContexts
+api/integrations/telegram/transport.ts → ../../database/db | Button, SendBot, button, Delivery, telegram
+api/jobs/ai.ts → ../database/db, ../database/db, ../integrations/telegram/transport, ../modules/ai/ai | aiJob
+api/jobs/export.ts → ../../shared/validation, ../database/db, ../integrations/telegram/transport, ../modules/bookmarks/backup, ../modules/bookmarks/export | exportJob
+api/jobs/metadata.ts → ../modules/ai/ai, ../modules/bookmarks/queries, ../modules/folders/tree, ../fetch, ../url, ../database/db | enrich
+api/jobs/queue.ts → ../database/db, ../../shared/validation, ../integrations/telegram/transport, ./ai, ./export, ./metadata | drain
+api/middleware/auth.ts → ../database/db, ../../shared/validation | login, authorize
+api/middleware/session.ts → ../database/db, ./auth, ../fetch | api
+api/modules/ai/ai.ts → ../../database/db, ../../../shared/validation, ../../url, ../bookmarks/writes, ../bookmarks/queries, ../folders/tree, ./guard, ../../integrations/ai/provider | price, aiState, aiReport, aiCommand, queueAI, suggest, activeSuggestion, accept, reject
+api/modules/ai/guard.ts → – | suggestionGuard
+api/modules/automation/automation.ts → ../../integrations/telegram/transport, ../../database/db, ../../../shared/validation, ../bookmarks/writes, ../folders/tree, ../bookmarks/queries, ../../integrations/telegram/transport, ../../fetch, ./feeds, ./feeds | feedItems, ingest, clock, nextSunday, reminderButton, linkStatus, automation, cron
+api/modules/automation/feeds.ts → ../../database/db, ../../../shared/validation, ../bookmarks/writes, ../../../shared/bookmarks, ../../../shared/url, ../../fetch | feedItems, ingest, poll
+api/modules/bookmarks/backup.ts → ../../../shared/bookmarks, ../../database/db, ../folders/tree, ./queries | backup, csv
+api/modules/bookmarks/bulk.ts → ../../../shared/validation, ../../database/db, ../../../shared/bookmarks | bulk
+api/modules/bookmarks/export.ts → ../../../shared/bookmarks, ../../../shared/validation, ../../database/db, ./backup | exportTtl, ExportPage, startExport, botPage, manifest, exportPage, cleanupExports
+api/modules/bookmarks/queries.ts → ../../../shared/bookmarks, ../../database/db, ../../../shared/validation | Stored, projection, decode, get, Filter, list, listPage, tags, stats
+api/modules/bookmarks/writes.ts → ../ai/guard, ../../database/db, ../../../shared/validation, ../../url, ../../../shared/url, ../../../shared/bookmarks, ./queries, ../folders/tree | save, saveShortcut, merge, edit
+api/modules/folders/tree.ts → ../../../shared/bookmarks, ../../database/db, ../../../shared/validation | folders, ensureFolder, addFolder, reparent
+api/modules/shortcut/save.ts → ../../database/db, ../bookmarks/writes, ../../fetch, ../../url | manageShortcut, shortcutRequest
+api/routes.ts → ./modules/bookmarks/export, ./modules/bookmarks/bulk, ./middleware/session, ./modules/ai/ai, ./modules/bookmarks/backup, ./modules/bookmarks/writes, ./modules/folders/tree, ./modules/bookmarks/queries, ./database/db, ../shared/validation, ./fetch | api
+api/url.ts → ../shared/url | Message, parse, categories, rule
+playwright.config.ts → – | default
+shared/bookmarks.ts → ./validation, ./url | Row, Folder, Patch, cleanTags, Item, itemKey, normalize
+shared/url.ts → ./validation | url, sensitive, canonical
+shared/validation.ts → – | Invalid, valid, positive, str
+tests/ai.test.ts → ./db, ../api/modules/ai/ai, ../api/modules/bookmarks/writes, ../api/database/db | –
+tests/api.test.ts → ./db, ./signed, ../api/index, ../api/integrations/telegram/bot, ../api/database/db | –
+tests/app.spec.ts → ./signed, ../api/index, ../api/jobs/queue, ../api/integrations/telegram/bot, ./db, ../api/database/db | default
+tests/automation.test.ts → ./db, ../api/modules/automation/automation, ../api/modules/bookmarks/queries, ../api/modules/bookmarks/writes, ../api/database/db, ../api/integrations/telegram/transport | –
+tests/benchmark.ts → ../api/database/db, ../api/index, ../shared/bookmarks, ./db, ./signed | default
+tests/bot-characterization.test.ts → ../api/modules/bookmarks/queries, ../api/modules/bookmarks/writes, ../api/integrations/telegram/bot, ../api/database/db, ../api/jobs/queue, ../api/integrations/telegram/transport, ./db | –
+tests/bot.test.ts → ./db, ../api/url, ../shared/url, ../api/modules/bookmarks/writes, ../api/modules/bookmarks/queries, ../api/modules/bookmarks/backup, ../api/integrations/telegram/bot, ../api/fetch | –
+tests/consent.test.ts → ./db, ../api/modules/ai/ai, ../api/modules/bookmarks/queries, ../api/modules/bookmarks/writes, ../api/database/db, ../api/integrations/telegram/bot, ../api/jobs/queue, ../api/integrations/telegram/transport | –
+tests/contracts.test.ts → ./db, ./signed, ../api/index, ../api/modules/bookmarks/backup, ../api/modules/bookmarks/writes, ../api/modules/bookmarks/queries | –
+tests/db.ts → ../api/database/db | migrations, migrate, fixture, default
+tests/export.test.ts → ../shared/bookmarks, ../api/database/db, ../api/jobs/queue, ../api/index, ../api/integrations/telegram/transport, ../shared/validation, ../api/modules/bookmarks/export, ../api/modules/bookmarks/backup, ../api/modules/bookmarks/writes, ./db | –
+tests/integrity.test.ts → ./library-api, ../api/modules/bookmarks/queries, ../api/modules/bookmarks/writes, ../api/modules/folders/tree, ../api/database/db, ../api/jobs/metadata, ../shared/bookmarks | –
+tests/library-api.ts → ./db, ./signed, ../api/index, ../api/modules/bookmarks/writes | library
+tests/library.spec.ts → ../shared/bookmarks | –
+tests/retry.test.ts → ./db, ../api/integrations/telegram/bot, ../api/database/db, ../api/modules/bookmarks/writes, ../api/modules/bookmarks/queries, ../api/integrations/telegram/transport, ../api/url | –
+tests/review.test.ts → ./db, ./signed, ../api/middleware/auth, ../api/database/db, ../web/features/settings/import, ../api/jobs/queue, ../api/integrations/telegram/transport, ../api/modules/bookmarks/writes, ../api/modules/automation/automation | –
+tests/security.test.ts → ../api/index, ./db, ../api/fetch, ../api/database/db, ../api/url, ../api/modules/bookmarks/writes, ../api/modules/bookmarks/backup | –
+tests/shortcut.test.ts → ./db, ../api/integrations/telegram/bot, ../api/database/db, ../api/index, ../api/modules/bookmarks/backup, ../api/modules/bookmarks/queries, ../api/modules/bookmarks/writes, ../web/features/settings/import, ../api/jobs/queue, ../api/modules/ai/ai, ./signed | –
+tests/signed.ts → – | signed
+tests/ui.test.ts → ../web/features/settings/import | –
+tests/upgrade.test.ts → ./db, ../api/database/db, ./library-api, ../api/modules/bookmarks/bulk, ../api/modules/bookmarks/queries | default
+vite.config.ts → – | default
+web/app/App.tsx → ../services/client, ./LibraryShell | App
+web/app/LibraryShell.tsx → ../../shared/bookmarks, ../features/bookmarks/BulkBar, ../features/bookmarks/BookmarkList, ../features/bookmarks/EditDialog, ../features/folders/FolderTree, ../features/search/SearchBar, ../features/dashboard/Dashboard, ../features/settings/Settings, ../services/client, ./useLibraryData | LibraryShell
+web/app/useLibraryData.ts → ../../shared/bookmarks, ../features/dashboard/Dashboard, ../services/client | useLibraryData
+web/features/bookmarks/BookmarkCard.tsx → ../../../shared/bookmarks, ../../services/client, ../../services/telegram | BookmarkCard
+web/features/bookmarks/BookmarkList.tsx → ../../../shared/bookmarks, ./BookmarkCard | BookmarkList
+web/features/bookmarks/BulkBar.tsx → ../../../shared/bookmarks | BulkBar
+web/features/bookmarks/EditDialog.tsx → ../../../shared/bookmarks | EditDialog
+web/features/dashboard/Dashboard.tsx → – | Stats, Dashboard
+web/features/folders/FolderTree.tsx → ../../../shared/bookmarks | FolderTree
+web/features/search/SearchBar.tsx → – | SearchBar
+web/features/settings/Settings.tsx → ../../../shared/bookmarks, ../../services/client, ./export, ./import, ./import | Settings
+web/features/settings/export.ts → ../../../shared/bookmarks, ../../services/client | exportData
+web/features/settings/import.ts → ../../../shared/bookmarks, ../../../shared/url | readImport
+web/main.tsx → ./app/App, ./styles/style.css | –
+web/services/client.ts → ./telegram | start, api
+web/services/telegram.ts → – | tg, prepareTelegram
+scripts/bot.mjs → ./smoke.mjs | manage
+scripts/smoke.mjs → – | baseUrl, health, smoke
+tests/scripts.test.mjs → ../scripts/bot.mjs, ../scripts/smoke.mjs | –

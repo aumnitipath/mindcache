@@ -17,3 +17,6 @@ test-results/
 playwright-report/
 .DS_Store
 .pnpm-store/
+
+/graphify-out/
+/docs/evidence/v2/*.png

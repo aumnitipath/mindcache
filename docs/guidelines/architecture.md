@@ -13,21 +13,21 @@ flowchart LR
   TG[Telegram] -->|webhook| W[api/index.ts]
   IOS[iOS Shortcut] -->|POST save| W
   Assets[Static assets] --> UI[web/main.tsx]
-  UI -->|web/client.ts| W
-  W --> B[api/bot.ts]
-  W --> R[api/routes.ts + auth.ts]
-  W --> S[api/shortcut.ts]
-  B & R & S --> M[api/bookmarks.ts]
+  UI -->|web/services/client.ts| W
+  W --> B[api/integrations/telegram/bot.ts]
+  W --> R[api/routes.ts + middleware/session.ts]
+  W --> S[api/modules/shortcut/save.ts]
+  B & R & S --> M[api/modules/bookmarks/writes.ts]
   M --> D[(D1)]
   UI & M --> U[shared]
-  Cron[scheduled] --> A[api/automation.ts]
-  A --> F[api/feeds.ts]
+  Cron[scheduled] --> A[api/modules/automation/automation.ts]
+  A --> F[api/modules/automation/feeds.ts]
   F --> M
-  W --> J[api/jobs.ts]
+  W --> J[api/jobs/queue.ts]
   J & A --> D
-  J --> AI[api/ai.ts]
+  J --> AI[api/modules/ai/ai.ts]
   J & F --> H[api/fetch.ts]
-  B & J & A --> T[api/telegram.ts]
+  B & J & A --> T[api/integrations/telegram/transport.ts]
   T --> TG
 ```
 
@@ -50,14 +50,23 @@ sequenceDiagram
   W-->>M: token และ cookie สำหรับ reload
   M->>W: GET /api/bookmarks พร้อม Bearer
   W->>D: อ่านรายการของเจ้าของ
-  W-->>M: JSON array
+  W-->>M: array เดิม หรือ page เมื่อเลือก paged=1
 ```
 
-ทุก 5 นาทีเมื่อ config พร้อม ระบบล้าง session และ preview หมดอายุ เปลี่ยนงาน sending ที่ lease หมดเป็น unknown แล้วเรียก [cron](../../api/automation.ts) และ [drain](../../api/jobs.ts) อีกไม่เกินหนึ่งงาน
+ทุก 5 นาทีเมื่อ config พร้อม ระบบล้าง session, preview, bot_contexts และรอบ export หมดอายุ เปลี่ยนงาน sending ที่ lease หมดเป็น unknown แล้วเรียก [cron](../../api/modules/automation/automation.ts) และ [drain](../../api/jobs/queue.ts) อีกไม่เกินหนึ่งงาน
+
+## ขอบเขตโมดูล V2
+
+[app](../../api/app.ts) ลงทะเบียน native POST ก่อน [session](../../api/middleware/session.ts) ส่วน index ประกอบ fetch และ scheduled
+เส้นทาง HTTP และบอตใช้ [queries](../../api/modules/bookmarks/queries.ts), [writes](../../api/modules/bookmarks/writes.ts) และ [tree](../../api/modules/folders/tree.ts) ร่วมกัน คงการเขียนที่ต้องสำเร็จด้วยกันใน batch เดียว
+[queue](../../api/jobs/queue.ts) รับผิดชอบ lease และ retry ตัวจัดการ metadata, export และ AI แยกไฟล์ ขอบเขตเรียกผู้ให้บริการอยู่ใน integrations
+
+ฝั่งเว็บ main ทำหน้าที่ mount จากนั้น App เริ่ม session และ LibraryShell ถือ query หน้าปัจจุบัน selection และ editing คู่กับ useLibraryData
+เก็บองค์ประกอบตาม feature ให้เรียกบริการใน web/services และใช้ shared สำหรับโค้ดที่ทำงานได้ทั้งสองฝั่งเท่านั้น
 
 ## ข้อกำหนด
 
-ให้ handler ตรวจ protocol และสิทธิ์ก่อนเรียก [บริการบุ๊กมาร์ก](../../api/bookmarks.ts) ใช้ [db](../../api/db.ts) สำหรับ binding และ prepared statements ให้ทั้ง web และ api พึ่ง [shared](../../shared/) ทางเดียว แยกการเรียก Telegram, เว็บภายนอก และ AI ไว้ใน adapter ที่จำลองได้
+ให้ handler ตรวจ protocol และสิทธิ์ก่อนเรียก [บริการบุ๊กมาร์ก](../../api/modules/bookmarks/writes.ts) ใช้ [db](../../api/database/db.ts) สำหรับ binding และ prepared statements ให้ทั้ง web และ api พึ่ง [shared](../../shared/) ทางเดียว แยกการเรียก Telegram, เว็บภายนอก และ AI ไว้ใน adapter ที่จำลองได้
 
 ## ข้อเสนอแนะ
 

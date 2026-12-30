@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { fixture } from "./db";
 import { signed } from "./signed";
 import { app } from "../api/index";
-import { webhook } from "../api/bot";
-import { sql } from "../api/db";
+import { webhook } from "../api/integrations/telegram/bot";
+import { sql } from "../api/database/db";
 test("session, replay, origin, ownership, revoke, edit and cycle", async () => {
 	const e = await fixture();
 	const api = (

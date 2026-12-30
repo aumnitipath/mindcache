@@ -7,11 +7,72 @@
 วางไฟล์นี้ไว้ที่ docs/plans/MindCache-V2-Codex.md ในสำเนาที่ใช้พัฒนา และตั้งเป็น Active Development Plan ใน docs/README.md หากใช้ดัชนีนี้ เปิด Codex แล้วส่งข้อความในกรอบนี้ งานรอบที่จัดทำเอกสารนี้อ่าน GitHub เท่านั้น คำสั่งด้านล่างสำหรับรอบพัฒนาในเครื่องของผู้ใช้
 
 ```text
-อ่าน docs/plans/MindCache-V2-Codex.md ทั้งไฟล์และ AGENTS.md ที่เกี่ยวข้อง ลงมือทำ Phase 0 → A → B → C → D ตามลำดับใน working copy สำหรับพัฒนาเท่านั้น ทำทีละ phase พร้อมทดสอบและบันทึกผลจริงก่อนต่อ ห้ามหยุดแค่เสนอแผน จบที่ Phase D ส่วน E เก็บเป็นแนวทางอนาคต ยังไม่ดำเนินการ
-ตรวจ git status และ HEAD ก่อนเริ่ม เทียบกับ SHA ในเอกสาร หากโค้ดเปลี่ยนให้ตรวจ finding แต่ละข้อใหม่ เก็บงานเดิมของผู้ใช้ อย่า checkout ทับ reset clean commit push สร้าง PR หรือแก้ remote ห้าม deploy ผูก webhook ใช้ API ภายนอกจริง อ่าน secret เรียก AI หรือแตะฐานใช้งานจริง ใช้ local fixture, D1 local และ mock เท่านั้น
-รักษา Telegram single-owner, ภาษาไทย, Asia/Bangkok, TypeScript strict, Hono, React/Vite/Tailwind, pnpm และ Worker เดียวกับ D1 เดิม คง Free Tier และปิด AI/fetch โดยปริยาย ห้ามเปลี่ยน billing หรือย้าย stack
-เขียน regression test ให้เห็นปัญหาก่อนแก้ แล้วแก้เล็กที่สุดที่ผ่านเกณฑ์ ถ้าบางส่วนติด dependency ให้ทำงานอิสระต่อ แยก passed/failed/blocked พร้อมเหตุผลและคำสั่ง ทำ docs/V2-PROGRESS.md ตามรหัสด้านล่าง อัปเดตคู่มือไทยและสรุปไฟล์เปลี่ยน ผลทดสอบ ภาพ UI จากข้อมูลจำลอง ค่าใช้จ่าย ความเสี่ยง และวิธีย้อนกลับ ห้ามอ้างว่า production ผ่าน
+อ่าน AGENTS.md และ nested AGENTS.md, docs/README.md, docs/plans/MindCache-V2-Codex.md ทั้งไฟล์ และ progress/guidelines ที่เกี่ยวข้อง ใช้ Execution & Git Workflow ด้านล่างแทนคำสั่งเดิมที่ให้ทำต่อเนื่อง ตรวจสถานะจริงก่อนเริ่ม รักษางานที่ทำแล้ว ดำเนินการเฉพาะ phase ที่ได้รับอนุมัติ (รอบปัจจุบัน Phase A และตรวจรับ Phase 0) แล้วหยุดรอเจ้าของ ห้ามเริ่ม phase ถัดไปเอง Phase E ยังไม่ดำเนินการ
+รักษา Telegram single-owner, ภาษาไทย, Asia/Bangkok, TypeScript strict, Hono, React/Vite/Tailwind, pnpm, Worker/D1 เดิม และ Free Tier ปิด AI/fetch โดยปริยาย ใช้ local fixture, D1 local และ mock เท่านั้น ห้าม deploy, remote migration, อ่าน secrets, เรียก AI หรือแตะ production
+เขียน regression tests ก่อนแก้ bug ตรวจ acceptance criteria และบันทึกหลักฐานจริงใน docs/V2-PROGRESS.md ใช้ Git ตาม approval gates ด้านล่าง สร้าง local atomic commits เมื่อผ่านเกณฑ์เท่านั้น การ push/PR และ merge ต้องรออนุมัติแยก
 ```
+
+## 0. Execution & Git Workflow (บังคับใช้ทุก Phase)
+
+### 0.G1 สถานะและ Branch
+
+ใช้ [กฎถาวร](../../AGENTS.md) และ [Git workflow](../guidelines/git-workflow.md) ทุกครั้ง main เป็น Production Branch และ develop เป็น Integration Branch ใช้หนึ่งสาขาต่อ phase หรือ feature เก็บ 0+A ที่เริ่มไปแล้วในสาขาเดียว และตรวจรับ D1–D4 ทีละส่วนในสาขา D
+
+- ตรวจ git status (รวม untracked), current branch, HEAD, git diff, staged diff, remotes และ progress ก่อนเริ่มทุกครั้ง ห้ามอ่านหรือแสดง secrets จาก config/remote URL ตรวจความแตกต่างจาก SHA audit เดิมและบันทึก baseline จริง ห้าม reset, clean, discard, force push, stash อัตโนมัติ หรือเขียนทับงานผู้ใช้
+- รอบปัจจุบัน: Phase 0 และ A อาจอยู่ใน working copy เดียวกัน ให้รักษาทั้งหมด หากอยู่บน feature branch ที่เหมาะสมให้ใช้ต่อ หากอยู่บน develop/main และสามารถสร้าง branch จาก HEAD ปัจจุบันโดยไม่สูญเสียงาน ให้ใช้ feat/v2-phase-0-a ตรวจ ancestry และ diff กับ develop ก่อน PR หากมีงานอื่นปะปนหรือ base ไม่ถูกต้อง ให้หยุดรายงาน ห้ามฝืนแยกย้อนหลัง
+- Phase ใหม่ต้องแตกจาก develop ล่าสุดที่รวม PR ก่อนหน้าแล้ว ใช้ fetch และ fast-forward only เมื่อ working tree ปลอดภัย หาก diverged ให้หยุด ไม่ rebase/reset อัตโนมัติ
+
+| Phase               | Branch                                        | Model / Reasoning ที่แนะนำ                   |
+| ------------------- | --------------------------------------------- | -------------------------------------------- |
+| 0 + A (รอบปัจจุบัน) | feat/v2-phase-0-a หรือ branch เดิมที่ตรวจแล้ว | GPT-6.3 Astra High                           |
+| B                   | feat/v2-phase-b                               | GPT-6.2 Sol Medium                           |
+| C                   | feat/v2-phase-c                               | GPT-6.2 Sol High                             |
+| D1–D4               | feat/v2-phase-d                               | D1/D4 Astra High, D2 Sol High, D3 Sol Medium |
+| Final fixes         | fix/v2-final-review                           | Astra High                                   |
+| Independent review  | develop ที่ตรึง SHA                           | Astra High ใน Chat ใหม่พร้อม release-reviewer                      |
+
+ชื่อโมเดลเป็นคำแนะนำ ให้เจ้าของเลือกใน Codex ไม่อ้างว่าสามารถสลับโมเดลเองได้ Phase D ใช้ branch เดียว แต่หยุดทุก subphase
+
+### 0.G2 Approval gates และ state machine
+
+ทุก START และ CONTINUE A ทำงานตาม [Git workflow](../guidelines/git-workflow.md) ให้ครบในหน่วยที่อนุมัติ ตรวจ merge และ CI ของ PR ก่อนหน้า เก็บ baseline เขียน regression test ก่อนแก้บั๊ก พัฒนาและตรวจเต็มชุดตามหัวข้อ 3–4 ตรึง base, HEAD และ diff รวมไฟล์ใหม่
+
+- ทุก Phase และ subphase เรียก test-verifier (Sol Medium) และ code-reviewer (Astra High) อัตโนมัติ ใช้ release-reviewer (Astra High) เมื่อตรวจ migration ความเสี่ยงสูงและ Final Review ตรวจโมเดลจริงก่อนใช้ ไม่เปลี่ยนเอง
+- รอผลครบ ยืนยันหลักฐาน แก้เฉพาะในขอบเขต ตรวจซ้ำไม่เกินสองรอบ ตรวจเต็มชุด อัปเดต guidelines และ [progress](../V2-PROGRESS.md) หากต้องเปลี่ยน scope, architecture, contract, schema, dependency สำคัญ, ค่าใช้จ่ายหรือเสี่ยงต่อข้อมูล ให้หยุดขออนุมัติ
+- เกณฑ์จบ Phase รวม atomic local commits และ verification บน final HEAD ที่ตรงกับผล review เสมอ ร่าง PR แล้วหยุด READY FOR HUMAN REVIEW หรือ BLOCKED การอนุมัติเริ่มงานไม่รวม remote actions ใช้ Merge Commit ทั้งสองขั้น
+
+### 0.G3 คำสั่งสั้นสำหรับเจ้าของ (ส่งใน Codex)
+
+| คำสั่ง                         | ผลที่อนุญาต                                                                        |
+| ------------------------------ | ---------------------------------------------------------------------------------- |
+| CONTINUE A                     | รักษางานเดิม ทำ A1–A5 ให้ครบ ตรวจรับ 0+A แล้วหยุด                                  |
+| START B / START C / START D1   | ตรวจ PR ก่อนหน้า merge และ CI ผ่านแล้ว สร้าง branch ตามตาราง ทำเฉพาะงานที่ระบุ                |
+| START D2 / START D3 / START D4 | ทำ subphase ที่ระบุบน branch D เดิม หลังอนุมัติ subphase ก่อนหน้า                  |
+| REVIEW CURRENT                 | ตรวจอย่างเดียว รายงาน findings และหยุด                                             |
+| FIX APPROVED FINDINGS          | แก้เฉพาะ findings ที่เจ้าของอนุมัติและทดสอบซ้ำ                                     |
+| APPROVE PR CURRENT             | push เฉพาะ commits ที่ตรวจแล้วและเปิด PR เข้า develop ไม่อนุมัติ merge หรือ deploy |
+| CHECK MERGE                    | ตรวจ PR/CI และ sync develop อย่างปลอดภัย แล้วหยุด                                  |
+| FINAL REVIEW                   | ตรวจ develop ล่าสุดใน Chat ใหม่พร้อม release-reviewerตาม 0.G4 ไม่แก้ source                              |
+| START FINAL FIXES | กลับบริบท implementation แก้ findings ที่อนุมัติและผ่าน gates เดิม |
+| APPROVE AUTO DEPLOY | อนุมัติเปิด gate ตามเงื่อนไข release แยกจาก merge และ remote migration |
+| FINAL VERIFICATION | ตรวจอิสระบน develop ล่าสุดหลัง merge งานแก้ทั้งหมด ทวน SHA, findings และผลทดสอบเต็มชุด แล้วหยุดรออนุมัติ release |
+| APPROVE RELEASE PR             | สร้าง PR develop → main หลัง final verification เท่านั้น ไม่อนุมัติ merge/deploy   |
+
+ทุกคำสั่งต้องตรวจสถานะจริงและ quality gates ก่อนทำงาน REVIEW CURRENT และ FIX APPROVED FINDINGS ใช้เสริมเมื่อเจ้าของต้องการเท่านั้น รอ START ใหม่เสมอแม้ CHECK MERGE ผ่านแล้ว D1–D4 เป็น subphase ของ PR เดียว จึงรออนุมัติทีละ subphase และเปิด PR ของ D เมื่อ D4 ผ่านครบเท่านั้น
+
+คำสั่งทุกข้อยังอยู่ภายใต้ AGENTS.md และข้อห้ามด้าน production; หากกฎขัดกันให้รายงานและรอเจ้าของ ไม่แก้ AGENTS.md เพื่อหลบข้อจำกัด
+
+### 0.G4 Final review และ Release
+
+หลัง Phase 0–D merge เข้า develop และ CI ผ่านแล้ว ใช้ Chat ใหม่พร้อม release-reviewerใน working copy ที่ตรงกับ develop ล่าสุด ตรึง SHA และตรวจเทียบ baseline ก่อน V2 ตรวจ cross-phase regression, architecture, API, auth, data integrity, migration, race conditions, Telegram, UI/accessibility, performance, Free Tier และ acceptance criteria ทั้งหมด รวม CI/CD readiness, exact SHA, protected environments, การปิด deploy โดยปริยายและแผน rollback เรียกผู้ทดสอบและผู้ตรวจโค้ดตามความเสี่ยง ไม่เกินสองคนพร้อมกัน รันชุดทดสอบหัวข้อ 4 จริง สร้าง docs/V2-FINAL-REVIEW.md ระบุ findings P0–P3, file:line, root cause, evidence, impact, fix และ regression test พร้อม verdict READY / CONDITIONAL / NOT READY / BLOCKED ห้ามแก้ source/tests ในรอบ review
+
+หากพบปัญหา ให้กลับ Chat implementation สร้าง fix/v2-final-review จาก develop ล่าสุด แก้เฉพาะ findings ที่อนุมัติ ผ่าน gates เดิม แล้วให้ reviewer ตรวจซ้ำบน SHA หลัง merge หาก review artifact ต้องเก็บใน repo ให้ stage ผ่าน PR ที่ได้รับอนุมัติ ไม่ direct push
+
+เมื่อ final verification ผ่านและเจ้าของอนุมัติ release จึงสร้าง PR develop → main ตรวจ CI และ automation ที่อาจ deploy อีกครั้ง เจ้าของเป็นผู้อนุมัติ merge แยกต่างหาก ตรวจ SHA และ tree ก่อนและหลัง merge ทุกครั้ง ถ้าเปลี่ยนให้ประเมินและทวนผลใหม่ การเปิด automatic deploy ต้องได้รับ APPROVE AUTO DEPLOY หลังยืนยัน migration safety และทบทวน gate ที่เปลี่ยนเท่านั้น ใช้เฉพาะ release ที่ผ่าน [เงื่อนไขระบบจริง](../DEPLOY.md) การสำรองข้อมูล, remote migration และ webhook ต้องอนุมัติแยกเสมอ
+
+### 0.G5 การใช้เป็นกฎถาวร
+
+กฎถาวรอยู่ใน AGENTS.md และ git-workflow.md ส่วนแผนนี้กำหนด scope, branches, model recommendations, คำสั่งและเกณฑ์ V2 ให้บันทึก phase/subphase, branch, PR URL, CI, merge SHA และ next allowed action ตามจริงใน progress ทุกครั้ง
 
 ## 1. ข้อสรุปสำหรับเจ้าของ
 
@@ -29,24 +90,24 @@
 
 ### ผลทดลองที่ทำซ้ำได้
 
-| รหัส | ลำดับการทดลองในเครื่อง | ผลที่พบ |
-|---|---|---|
-| A1 | สร้าง id 1–11 เรียก backup() เก็บ next แล้วเพิ่ม 12 อ่านหน้าแรกใหม่และหน้าที่สองด้วย next เดิมตาม jobs.ts | ได้ 11 แถวเท่าเดิม แต่ 12 เข้ามาแทน 2 ในไฟล์จำลอง ฐานต้นทางไม่ได้หาย |
-| A2 | ดึง 10 แถว แก้แถวที่สองจากอีกทาง แล้วใช้ version เดิมวน edit favorite ทีละแถวแบบหน้าเว็บ | แถวแรกสำเร็จ แถวสองขัดแย้ง เหลือ favorite 1 รายการ |
-| A3 | ส่ง title, folder_id, tags ค่าเดิมพร้อมแก้เฉพาะ note ตามฟอร์ม | source เปลี่ยนจาก rule เป็น manual |
-| A4 | มี 10 แถว เรียก list หน้า 1, 2 และ backup ต่อด้วย next | ได้ 10, 0 และ next=1 นำไปสู่ชุดว่าง |
-| ควบคุม | ค้นคำไทยในแท็กแล้ว merge ซ้ำ JSON ทั้ง 10 แถว | พบ 10 และเพิ่มซ้ำ 0 |
+| รหัส   | ลำดับการทดลองในเครื่อง                                                                                    | ผลที่พบ                                                              |
+| ------ | --------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| A1     | สร้าง id 1–11 เรียก backup() เก็บ next แล้วเพิ่ม 12 อ่านหน้าแรกใหม่และหน้าที่สองด้วย next เดิมตาม jobs.ts | ได้ 11 แถวเท่าเดิม แต่ 12 เข้ามาแทน 2 ในไฟล์จำลอง ฐานต้นทางไม่ได้หาย |
+| A2     | ดึง 10 แถว แก้แถวที่สองจากอีกทาง แล้วใช้ version เดิมวน edit favorite ทีละแถวแบบหน้าเว็บ                  | แถวแรกสำเร็จ แถวสองขัดแย้ง เหลือ favorite 1 รายการ                   |
+| A3     | ส่ง title, folder_id, tags ค่าเดิมพร้อมแก้เฉพาะ note ตามฟอร์ม                                             | source เปลี่ยนจาก rule เป็น manual                                   |
+| A4     | มี 10 แถว เรียก list หน้า 1, 2 และ backup ต่อด้วย next                                                    | ได้ 10, 0 และ next=1 นำไปสู่ชุดว่าง                                  |
+| ควบคุม | ค้นคำไทยในแท็กแล้ว merge ซ้ำ JSON ทั้ง 10 แถว                                                             | พบ 10 และเพิ่มซ้ำ 0                                                  |
 
 ### เทียบของเดิมกับ V2
 
-| งาน | ของเดิมที่ตรวจพบ | การตัดสินใจ |
-|---|---|---|
-| Capture | webhook ตรวจ secret, owner ทั้งผู้ส่งและแชต, รองรับ 5 URL, caption/entity, note, tag, กันซ้ำ | รักษากฎ pending edit จาก commit ล่าสุด เพิ่มฟอร์มในแอปและทางเลือก Shortcut |
-| Library | Grid/List, favorites, unread, trash, โฟลเดอร์ซ้อน, drag, bulk, import Chrome/JSON, CSV/JSON, สถิติ | ใช้ service เดิม แก้ความครบถ้วนก่อนออกแบบใหม่ |
-| ค้นหา | instr/lower ชื่อ URL โน้ต แท็ก และตัวกรอง มี debounce 250 ms | เพิ่ม summary การจัดลำดับและลิงก์เกี่ยวข้องแบบไม่เรียก AI |
-| Automation | Cron 5 นาที เตือน digest RSS/Atom ตรวจลิงก์ expiry และ delivery log | เพิ่มหยิบกลับมาอ่านแบบดึงเมื่อเปิดแอป ไม่เพิ่ม Cron |
-| AI | rule + แนะนำหมวด แท็ก สรุปไทยจาก metadata มี consent, cache, epoch, budget และปุ่มยอมรับ | ใช้ของเดิม แก้ผลกลับช้าและแสดงสถานะตรงจริง |
-| ช่องทางอื่น | ไม่พบ route รับ iOS Shortcut โดยตรงใน routes.ts หรือระบบเก็บไฟล์ต้นฉบับ | แยกสิทธิ์รับลิงก์ออกจาก session ส่วนรูป/PDF/OCR และ semantic เลื่อนจนพิสูจน์ต้นทุนได้ |
+| งาน         | ของเดิมที่ตรวจพบ                                                                                   | การตัดสินใจ                                                                           |
+| ----------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Capture     | webhook ตรวจ secret, owner ทั้งผู้ส่งและแชต, รองรับ 5 URL, caption/entity, note, tag, กันซ้ำ       | รักษากฎ pending edit จาก commit ล่าสุด เพิ่มฟอร์มในแอปและทางเลือก Shortcut            |
+| Library     | Grid/List, favorites, unread, trash, โฟลเดอร์ซ้อน, drag, bulk, import Chrome/JSON, CSV/JSON, สถิติ | ใช้ service เดิม แก้ความครบถ้วนก่อนออกแบบใหม่                                         |
+| ค้นหา       | instr/lower ชื่อ URL โน้ต แท็ก และตัวกรอง มี debounce 250 ms                                       | เพิ่ม summary การจัดลำดับและลิงก์เกี่ยวข้องแบบไม่เรียก AI                             |
+| Automation  | Cron 5 นาที เตือน digest RSS/Atom ตรวจลิงก์ expiry และ delivery log                                | เพิ่มหยิบกลับมาอ่านแบบดึงเมื่อเปิดแอป ไม่เพิ่ม Cron                                   |
+| AI          | rule + แนะนำหมวด แท็ก สรุปไทยจาก metadata มี consent, cache, epoch, budget และปุ่มยอมรับ           | ใช้ของเดิม แก้ผลกลับช้าและแสดงสถานะตรงจริง                                            |
+| ช่องทางอื่น | ไม่พบ route รับ iOS Shortcut โดยตรงใน routes.ts หรือระบบเก็บไฟล์ต้นฉบับ                            | แยกสิทธิ์รับลิงก์ออกจาก session ส่วนรูป/PDF/OCR และ semantic เลื่อนจนพิสูจน์ต้นทุนได้ |
 
 ## 2. รายการแก้และเกณฑ์รับงาน
 
@@ -107,22 +168,22 @@ shared/                      Type, validation และ URL rules ที่ใ�
 - เริ่มย้าย Dashboard กับ component ที่รับ props ก่อน จากนั้นแยก BookmarkCard, List, EditDialog, FolderTree และ Settings โดยคง DOM, CSS order, class, key, focus, aria และข้อความเดิม ย้าย state และ effect เป็น hooks หลังมี test ครอบคลุม ตรวจไม่ให้เกิด mount ซ้ำหรือ state หายโดยไม่ตั้งใจ
 - เก็บ query, page, selection และ editing ไว้ที่เจ้าของ state เดียว แยก hooks เฉพาะที่มีหน้าที่ชัดเจน คง debounce, cancellation ที่มีอยู่, session reload, theme event, dynamic import และ Open Link เดิม ห้ามเพิ่ม state library หรือเปลี่ยน UI ใน Phase 0
 - shared/ ต้องไม่มี dependency บน Hono, D1, React, window หรือ Telegram runtime ห้าม web import api หรือ api import web หลีกเลี่ยง barrel exports ที่ทำให้เกิดวงจร ใช้ import type เมื่อเหมาะสม
-- คงตำแหน่ง tests เดิมถ้าไม่มีเหตุผลให้ย้าย เพราะ package.json ใช้ glob tests/*.test.ts และ tests/*.test.mjs หากจำเป็นต้องย้าย ให้แก้ discovery และพิสูจน์รายการ test ครบทั้ง Node และ Playwright
+- คงตำแหน่ง tests เดิมถ้าไม่มีเหตุผลให้ย้าย เพราะ package.json ใช้ glob tests/_.test.ts และ tests/_.test.mjs หากจำเป็นต้องย้าย ให้แก้ discovery และพิสูจน์รายการ test ครบทั้ง Node และ Playwright
 
 #### 0.4 เกณฑ์ผ่านและแผนย้อนกลับ
 
-| ขอบเขต | ตรวจเทียบก่อนและหลังด้วยข้อมูลจำลองเดียวกัน |
-|---|---|
-| REST และ session | method/path, status, JSON shape, headers, cookie, owner, origin, login/reload/revoke และการปฏิเสธสิทธิ์เดิม ปรับเฉพาะค่าเวลาหรือ token สุ่มในการเปรียบเทียบ |
-| Bot และงานเบื้องหลัง | ข้อความ ปุ่ม callback_data, pending edit, update ซ้ำ, job retry, cron ซ้อน, AI ปิดแล้วไม่มี provider call และ timeout ไม่ยิงซ้ำ |
-| D1 | ไม่มี migration หรือการเปลี่ยน schema ใน Phase 0 เทียบจำนวนแถว ความสัมพันธ์ ค่าและ version หลังทำรายการชุดเดียวกัน รวม soft delete, restore, rollback และ import/export |
-| Mini App | เปิดผ่าน Telegram จำลอง, ค้นหา, เปลี่ยนหน้า, แก้ไข, เลือกหลายรายการ, drag/drop, keyboard, เปิดลิงก์และหมด session เทียบภาพเดิมก่อนเริ่ม Phase C |
-| คุณภาพโค้ด | ตรวจ import ที่หายและวงจรใหม่ ไม่เพิ่ม any หรือ suppress เพื่อกลบข้อผิดพลาด ไม่มี dependency runtime ใหม่ ไม่มีคำขอหรือ D1 query เพิ่มจากการย้ายโค้ด อธิบายผลต่าง bundle |
+| ขอบเขต               | ตรวจเทียบก่อนและหลังด้วยข้อมูลจำลองเดียวกัน                                                                                                                              |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| REST และ session     | method/path, status, JSON shape, headers, cookie, owner, origin, login/reload/revoke และการปฏิเสธสิทธิ์เดิม ปรับเฉพาะค่าเวลาหรือ token สุ่มในการเปรียบเทียบ              |
+| Bot และงานเบื้องหลัง | ข้อความ ปุ่ม callback_data, pending edit, update ซ้ำ, job retry, cron ซ้อน, AI ปิดแล้วไม่มี provider call และ timeout ไม่ยิงซ้ำ                                          |
+| D1                   | ไม่มี migration หรือการเปลี่ยน schema ใน Phase 0 เทียบจำนวนแถว ความสัมพันธ์ ค่าและ version หลังทำรายการชุดเดียวกัน รวม soft delete, restore, rollback และ import/export  |
+| Mini App             | เปิดผ่าน Telegram จำลอง, ค้นหา, เปลี่ยนหน้า, แก้ไข, เลือกหลายรายการ, drag/drop, keyboard, เปิดลิงก์และหมด session เทียบภาพเดิมก่อนเริ่ม Phase C                          |
+| คุณภาพโค้ด           | ตรวจ import ที่หายและวงจรใหม่ ไม่เพิ่ม any หรือ suppress เพื่อกลบข้อผิดพลาด ไม่มี dependency runtime ใหม่ ไม่มีคำขอหรือ D1 query เพิ่มจากการย้ายโค้ด อธิบายผลต่าง bundle |
 
 - หลังย้ายแต่ละส่วนให้รัน typecheck และ tests ที่เกี่ยวข้อง ตรวจ diff, import และจำนวน test เมื่อจบ Phase 0 รันชุดเต็มตามหัวข้อ 4 อีกครั้ง ต้องไม่มี regression ใหม่หรือ test หาย ระบุผลต่างและหลักฐานจริง ห้ามใช้เพียง build ผ่านเป็นข้อสรุป
 - หากพฤติกรรมเปลี่ยนโดยไม่ตั้งใจ ให้แก้หรือย้อนเฉพาะส่วนที่ Codex ทำในขั้นนั้นตามตารางย้ายไฟล์ ตรวจซ้ำก่อนทำต่อ ห้ามใช้ git reset --hard, clean, restore ทั้ง repo หรือทับงานก่อนหน้า
 - อัปเดต docs/guidelines/architecture.md เมื่อมีไฟล์นี้ รวมถึงคู่มือและ links ที่ได้รับผลกระทบ บันทึก path ใหม่ของ A–D ใน progress แล้วอ้างตามฟังก์ชันที่ย้าย ห้ามสร้าง component ซ้ำใน Phase C ให้ปรับหน้าตาต่อจากของที่แยกไว้แล้ว
-- เมื่อผ่านให้เริ่ม A1 ทันที จำกัด Phase 0 เฉพาะการจัดขอบเขตที่จำเป็น หากพบงานเสริมที่ไม่เกี่ยวกับ A–D ให้ลง backlog เพื่อไม่ให้การแก้ export ล่าช้า
+- เมื่อผ่านให้หยุดรออนุมัติตาม 0.G2 ก่อนเริ่ม A1 (ยกเว้นรอบปัจจุบันที่เจ้าของอนุมัติให้ทำ 0+A ต่อเนื่องแล้ว) จำกัด Phase 0 เฉพาะการจัดขอบเขตที่จำเป็น หากพบงานเสริมที่ไม่เกี่ยวกับ A–D ให้ลง backlog เพื่อไม่ให้การแก้ export ล่าช้า
 
 ### Phase A · P0 ความครบถ้วนของข้อมูลและ P1 ความถูกต้องของสถานะ
 
@@ -235,12 +296,12 @@ Ask MindCache รุ่นแรกเสนอผลค้นพร้อมช
 
 เลขไฟล์ต่อไปนี้เป็นข้อเสนอ ตรวจเลขว่างก่อนสร้าง ห้ามแก้ 0001–0003 ย้อนหลัง ใช้ expand แบบเพิ่มเท่านั้น รองรับโค้ดเก่าระหว่าง rollout
 
-| ลำดับ | Schema ที่เสนอและการตรวจ |
-|---|---|
-| 0004_export | library_revision(owner_id PK,rev), export_runs(owner_id,run_id,rev,upper_id,status,expires, PK(owner_id,run_id)), export_parts(owner_id,run_id,part_no,cursor,payload,checksum,status, PK(owner_id,run_id,part_no)) ใช้ FK และ index expiry ป้องกัน part ซ้ำ เก็บ payload เท่าที่ต้องใช้และกำหนด TTL ตรวจ trigger revision กับทุกทางเขียนรวม Cron |
-| 0005_state | เพิ่ม title_locked, folder_locked INTEGER NOT NULL DEFAULT 0 และ migration ให้แถว source=manual เดิมคงล็อกทั้งสองอย่างระมัดระวัง เคารพ source=ai เดิมระหว่าง enrich ใช้ตาราง bot_contexts(owner_id,purpose,ref,payload,expires, PK(owner_id,purpose,ref)) และ index expiry คงการอ่าน state เดิมจนหมด TTL |
-| 0006_capture | ถ้าทำ adapter เพิ่ม capture_devices(owner_id,device_id,token_hash UNIQUE,revoked_at,expires) และ capture_receipts(owner_id,device_id,key_hash,request_hash,status,expires) unique ต่อ owner/device/key ไม่มี plaintext token ไม่มี URL ใน receipt |
-| เพิ่ม index | ทำเฉพาะเมื่อมี query plan รองรับ วัด write amplification จาก revision trigger และ index ก่อนเลือกใช้ |
+| ลำดับ        | Schema ที่เสนอและการตรวจ                                                                                                                                                                                                                                                                                                                          |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0005_export  | library_revision(owner_id PK,rev), export_runs(owner_id,run_id,rev,upper_id,status,expires, PK(owner_id,run_id)), export_parts(owner_id,run_id,part_no,cursor,payload,checksum,status, PK(owner_id,run_id,part_no)) ใช้ FK และ index expiry ป้องกัน part ซ้ำ เก็บ payload เท่าที่ต้องใช้และกำหนด TTL ตรวจ trigger revision กับทุกทางเขียนรวม Cron |
+| 0006_state   | เพิ่ม title_locked, folder_locked INTEGER NOT NULL DEFAULT 0 และ migration ให้แถว source=manual เดิมคงล็อกทั้งสองอย่างระมัดระวัง เคารพ source=ai เดิมระหว่าง enrich ใช้ตาราง bot_contexts(owner_id,purpose,ref,payload,expires, PK(owner_id,purpose,ref)) และ index expiry คงการอ่าน state เดิมจนหมด TTL                                          |
+| ลำดับถัดไปสำหรับ capture | ถ้าทำ adapter เพิ่ม capture_devices(owner_id,device_id,token_hash UNIQUE,revoked_at,expires) และ capture_receipts(owner_id,device_id,key_hash,request_hash,status,expires) unique ต่อ owner/device/key ไม่มี plaintext token ไม่มี URL ใน receipt                                                                                                 |
+| เพิ่ม index  | ทำเฉพาะเมื่อมี query plan รองรับ วัด write amplification จาก revision trigger และ index ก่อนเลือกใช้                                                                                                                                                                                                                                              |
 
 1. สร้างฐานจำลองสะอาดและอีกฐานผ่าน 0001–0003 พร้อมข้อมูลเก่า รวม manual/ai/rule, deep paths, Unicode, duplicate, trash, reminders, feeds, jobs, suggestions, sessions และ usage คัดลอกไฟล์ local เป็น backup ที่ทดสอบกู้ได้ก่อน upgrade ทดสอบกรณี migration หยุดกลางทาง
 2. ย้ายบน D1 local เท่านั้น ตรวจ schema, foreign_key_check, integrity_check เมื่อ engine รองรับ เปรียบเทียบจำนวนและค่าเดิมตาม ID ทุกตาราง รวม owner, canonical, version, relation, งบและกำหนดเตือน ห้าม recanonicalize ทั้งฐาน ตรวจ apply ซ้ำผ่าน migration runner แล้วต้องไม่มี migration ค้าง
