@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Item } from "../../../shared/bookmarks";
-import { api } from "../../services/client";
+import { api, signOut } from "../../services/client";
 import { exportData } from "./export";
 import type { readImport } from "./import";
 const maxBackupBytes = 16_000_000;
@@ -181,8 +181,7 @@ export function Settings({ changed }: { changed: () => void }) {
 				type="button"
 				onClick={() =>
 					run(async () => {
-						await api("session", "DELETE");
-						window.dispatchEvent(new Event("logout"));
+						await signOut();
 					})
 				}
 			>

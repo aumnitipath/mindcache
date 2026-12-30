@@ -1,77 +1,57 @@
-import { useEffect, useState, useRef } from "react";
-import {
-	Bookmark,
-	BookmarkCheck,
-	ChartColumn,
-	Inbox,
-	LayoutGrid,
-	List,
-	Plus,
-	Settings2,
-	Star,
-	Trash2,
-	Library,
-} from "lucide-react";
-import type { Row, Patch, Folder as FolderRow } from "../../shared/bookmarks";
-import { BulkBar } from "../features/bookmarks/BulkBar";
+import { useEffect, useRef, useState } from "react";
+import { LayoutGrid, List, Plus, Undo2, X } from "lucide-react";
+import type { Folder, Patch, Row } from "../../shared/bookmarks";
+import { Sheet } from "../components/Sheet";
+import { AddSheet } from "../features/bookmarks/AddSheet";
 import { BookmarkList } from "../features/bookmarks/BookmarkList";
-import { EditDialog } from "../features/bookmarks/EditDialog";
-import { FolderTree } from "../features/folders/FolderTree";
+import { BulkBar } from "../features/bookmarks/BulkBar";
+import { EditSheet } from "../features/bookmarks/EditSheet";
+import { useBookmarkActions } from "../features/bookmarks/useBookmarkActions";
 import { SearchBar } from "../features/search/SearchBar";
-import { Dashboard } from "../features/dashboard/Dashboard";
-import { Settings } from "../features/settings/Settings";
+import { ViewFilters } from "../features/search/ViewFilters";
 import { api } from "../services/client";
+import {
+	BottomNav,
+	Brand,
+	LibraryNavigation,
+	pages,
+} from "./LibraryNavigation";
+import { SecondaryPage } from "./SecondaryPage";
 import { useLibraryData } from "./useLibraryData";
 
-const pages = [
-	["library", "คลังทั้งหมด", Library],
-	["inbox", "Inbox", Inbox],
-	["fav", "โปรด", Star],
-	["unread", "ยังไม่อ่าน", Bookmark],
-	["trash", "ถังขยะ", Trash2],
-	["stats", "ภาพรวม", ChartColumn],
-	["settings", "ตั้งค่า", Settings2],
-] as const;
-export function LibraryShell() {
-	const [view, setView] = useState("library"),
-		[query, setQuery] = useState(""),
-		[selected, setSelected] = useState<number[]>([]),
-		[grid, setGrid] = useState(true),
-		[menu, setMenu] = useState(false);
-	const [editing, setEditing] = useState<Row>(),
-		[error, setError] = useState(""),
-		[revision, refresh] = useState(0);
-	const search = useRef<HTMLInputElement>(null);
-	const saving = useRef(false);
-	const reload = () => refresh((n) => n + 1);
-	function go(key: string) {
-		setView(key);
-		setQuery("");
-		setMenu(false);
-		resetPage();
+const layoutKey = "mindcache-layout";
+function initialGrid() {
+	try {
+		const value = localStorage.getItem(layoutKey);
+		if (value === "grid" || value === "list") return value === "grid";
+	} catch {
+		// Some WebViews disable access to storage.
 	}
-	useEffect(() => {
-		const keys = (e: KeyboardEvent) => {
-			if (e.key === "Escape") setMenu(false);
-			if (
-				e.key === "/" &&
-				!["INPUT", "TEXTAREA", "SELECT"].includes(
-					(e.target as HTMLElement).tagName,
-				)
-			) {
-				e.preventDefault();
-				search.current?.focus();
-			}
-		};
-		document.addEventListener("keydown", keys);
-		return () => document.removeEventListener("keydown", keys);
-	}, []);
+	return window.matchMedia("(min-width: 1024px)").matches;
+}
+
+export function LibraryShell() {
+	const [view, setView] = useState("library");
+	const [query, setQuery] = useState("");
+	const [selected, setSelected] = useState<number[]>([]);
+	const [grid, setGrid] = useState(initialGrid);
+	const [sheet, setSheet] = useState<"navigation" | "add" | Row>();
+	const [revision, refresh] = useState(0);
+	const [notice, setNotice] = useState("");
+	const search = useRef<HTMLInputElement>(null);
+	const content = useRef<HTMLElement>(null);
+
+	const reload = () => refresh((count) => count + 1);
+	const { busy, error, setError, run, patch, undo, undoItems, dismissUndo } =
+		useBookmarkActions(reload);
+	const secondary = view === "stats" || view === "settings";
 	const {
 		rows,
 		folders,
 		folder,
 		tags,
-		stats,
+		menuError,
+		listError,
 		loading,
 		page,
 		hasMore,
@@ -81,214 +61,243 @@ export function LibraryShell() {
 		view,
 		query,
 		revision,
+		listActive: !secondary,
 		setSelected,
-		setError,
 	});
-	const label =
-		pages.find((p) => p[0] === view)?.[1] ?? folder?.name ?? view.slice(4);
-	async function run(fn: () => Promise<void>) {
-		if (saving.current) return;
-		saving.current = true;
+	const title =
+		pages.find(([key]) => key === view)?.[1] ??
+		folder?.name ??
+		(view.startsWith("tag:") ? "#" + view.slice(4) : "หมวด");
+
+	useEffect(() => {
+		function shortcut(event: KeyboardEvent) {
+			if (
+				event.key !== "/" ||
+				event.ctrlKey ||
+				event.metaKey ||
+				event.altKey ||
+				!search.current ||
+				document.querySelector("dialog[open]") ||
+				(event.target as HTMLElement | null)?.closest(
+					"input, textarea, select, [contenteditable]",
+				)
+			)
+				return;
+			event.preventDefault();
+			search.current.focus();
+		}
+		document.addEventListener("keydown", shortcut);
+		return () => document.removeEventListener("keydown", shortcut);
+	}, []);
+
+	function scrollTop() {
+		content.current?.scrollTo(0, 0);
+	}
+	function go(next: string, keepQuery = false) {
+		setView(next);
+		if (!keepQuery) setQuery("");
+		setSheet(undefined);
 		setError("");
+		resetPage();
+		scrollTop();
+	}
+	function setLayout(next: boolean) {
+		setGrid(next);
 		try {
-			await fn();
-			setEditing(undefined);
-			setSelected([]);
-			reload();
-		} catch (err) {
-			setError((err as Error).message);
-		} finally {
-			saving.current = false;
+			localStorage.setItem(layoutKey, next ? "grid" : "list");
+		} catch {
+			// The current choice still works with storage disabled.
 		}
 	}
-	function patch(items: Row[], data: Patch, bulk = false) {
-		if (data.deleted_at && !confirm("ย้าย " + items.length + " รายการลงถังขยะ?"))
-			return;
-		return run(async () => {
-			if (bulk) {
-				await api("bookmarks/bulk", "POST", {
-					items: items.map(({ id, version }) => ({ id, version })),
-					patch: data,
-				});
-			} else {
-				const item = items[0];
-				await api("bookmarks/" + item.id, "PATCH", {
-					version: item.version,
-					patch: data,
-				});
-			}
-		});
+	function retry() {
+		setError("");
+		reload();
 	}
-	const chosen = rows.filter((r) => selected.includes(r.id));
-	const options = folders.map((f) => (
-		<option value={f.id} key={f.id}>
-			{path(f)}
+	function openAdd() {
+		setError("");
+		setNotice("");
+		setSheet("add");
+	}
+	async function update(items: Row[], data: Patch, bulk = false) {
+		if (loading) return;
+		if (await patch(items, data, bulk)) {
+			setNotice("");
+			if (bulk) setSelected([]);
+			if (typeof sheet === "object") setSheet(undefined);
+		}
+	}
+	function folderPath(value: Folder): string {
+		const parent = folders.find(
+			(candidate) => candidate.id === value.parent_id,
+		);
+		return parent ? folderPath(parent) + " / " + value.name : value.name;
+	}
+
+	const editing = typeof sheet === "object" ? sheet : undefined;
+	const chosen = rows.filter((row) => selected.includes(row.id));
+	const folderOptions = folders.map((value) => (
+		<option value={value.id} key={value.id}>
+			{folderPath(value)}
 		</option>
 	));
-	// Bookmarks can arrive before the menu. Retain the same option key when it loads.
+	// Retain the selected option's key while the menu is loading.
 	const editOptions =
-		editing && !folders.some((f) => f.id === editing.folder_id)
+		editing && !folders.some((value) => value.id === editing.folder_id)
 			? [
 					<option key={editing.folder_id} value={editing.folder_id}>
 						{editing.folder}
 					</option>,
-					...options,
+					...folderOptions,
 				]
-			: options;
-	function path(f: FolderRow): string {
-		const parent = folders.find((p) => p.id === f.parent_id);
-		return parent ? path(parent) + " / " + f.name : f.name;
-	}
+			: folderOptions;
+	const navigation = (
+		<LibraryNavigation
+			view={view}
+			folders={folders}
+			folderId={folder?.id}
+			tags={tags}
+			go={go}
+			addFolder={() => {
+				if (busy) return;
+				const name = prompt("ชื่อหมวดใหม่");
+				if (name)
+					void run(async () => {
+						await api("folders", "POST", { name, parent_id: folder?.id });
+					});
+			}}
+			move={(id, destination) => {
+				const row = rows.find((item) => item.id === id);
+				if (row && !row.deleted_at && !loading && row.folder_id !== destination)
+					void update([row], { folder_id: destination });
+			}}
+		/>
+	);
+	const clearFilters = () => go("library");
+	const hasFilters = view !== "library" || !!query.trim();
 	return (
 		<div className="layout">
-			{menu && (
-				<button
-					type="button"
-					aria-label="ปิดเมนู"
-					className="veil"
-					onClick={() => setMenu(false)}
-				/>
-			)}
-			<aside className={menu ? "shown" : ""}>
-				<div className="brand">
-					<span>
-						<BookmarkCheck />
-					</span>
-					MindCache
-				</div>
-				<nav>
-					{pages.map(([key, name, Icon]) => (
-						<button
-							type="button"
-							className={view === key ? "active" : ""}
-							key={key}
-							onClick={() => go(key)}
-						>
-							<Icon />
-							{name}
-							<small>
-								{key === "library"
-									? stats?.total
-									: key === "fav"
-										? stats?.favorites
-										: key === "unread"
-											? stats?.unread
-											: ""}
-							</small>
-						</button>
-					))}
-				</nav>
-				<div className="sidehead">
-					หมวดหมู่
+			<aside className="sidebar">
+				<Brand />
+				{navigation}
+			</aside>
+			<main ref={content}>
+				<header className="workspace-header">
+					<div className="mobile mobile-brand">
+						<Brand />
+					</div>
+					{!secondary && (
+						<SearchBar
+							search={search}
+							query={query}
+							onQuery={(value) => {
+								setQuery(value);
+								resetPage();
+								scrollTop();
+							}}
+							onRefresh={retry}
+						/>
+					)}
 					<button
 						type="button"
-						title="เพิ่มหมวด"
-						onClick={() => {
-							const name = prompt("ชื่อหมวดใหม่");
-							if (name)
-								run(async () => {
-									await api("folders", "POST", { name, parent_id: folder?.id });
-								});
-						}}
+						className="primary desktop desktop-add"
+						aria-haspopup="dialog"
+						onClick={openAdd}
 					>
-						<Plus />
+						<Plus aria-hidden="true" />
+						เพิ่มลิงก์
 					</button>
-				</div>
-				<FolderTree
-					folders={folders}
-					activeFolderId={folder?.id}
-					go={go}
-					onMove={(id, folderId) => {
-						const item = rows.find((row) => row.id === id);
-						if (item) patch([item], { folder_id: folderId });
-					}}
-				/>
-				{!!tags.length && (
-					<>
-						<div className="sidehead">แท็ก</div>
-						<div className="flex flex-wrap gap-1">
-							{tags.map((t) => (
-								<button
-									className="tag"
-									type="button"
-									key={t}
-									onClick={() => go("tag:" + t)}
-								>
-									#{t}
-								</button>
-							))}
-						</div>
-					</>
+				</header>
+				{!secondary && (
+					<ViewFilters
+						view={view}
+						onView={(next) => go(next, true)}
+						onFolders={() => setSheet("navigation")}
+					/>
 				)}
-			</aside>
-			<main>
-				<SearchBar
-					search={search}
-					query={query}
-					onQuery={(value) => {
-						if (["stats", "settings"].includes(view)) setView("library");
-						setQuery(value);
-						resetPage();
-					}}
-					onMenu={() => setMenu(true)}
-					onRefresh={() => {
-						setError("");
-						reload();
-					}}
-				/>
-				<div className="mobile shortcuts">
-					{pages.slice(0, 4).map(([key, name]) => (
-						<button
-							type="button"
-							key={key}
-							className={view === key ? "active" : ""}
-							onClick={() => go(key)}
-						>
-							{name}
-						</button>
-					))}
-					<button type="button" title="ตั้งค่า" onClick={() => go("settings")}>
-						<Settings2 />
-					</button>
-				</div>
-				<div className="title">
-					<h1>{label}</h1>
-					{!["stats", "settings"].includes(view) && (
-						<div className="switch">
+				<div className="title library-title">
+					<div>
+						<h1>{title}</h1>
+						{view === "library" && !query.trim() && <small>ล่าสุด</small>}
+					</div>
+					{!secondary && (
+						<fieldset className="switch" aria-label="รูปแบบรายการ">
 							<button
 								type="button"
-								aria-label="ตาราง"
-								className={grid ? "active" : ""}
-								onClick={() => setGrid(true)}
-							>
-								<LayoutGrid />
-							</button>
-							<button
-								type="button"
+								className="icon"
 								aria-label="รายการ"
-								className={!grid ? "active" : ""}
-								onClick={() => setGrid(false)}
+								aria-pressed={!grid}
+								onClick={() => setLayout(false)}
 							>
-								<List />
+								<List aria-hidden="true" />
 							</button>
-						</div>
+							<button
+								type="button"
+								className="icon"
+								aria-label="ตาราง"
+								aria-pressed={grid}
+								onClick={() => setLayout(true)}
+							>
+								<LayoutGrid aria-hidden="true" />
+							</button>
+						</fieldset>
 					)}
 				</div>
-				{error && <p role="alert">{error}</p>}
-				{view === "settings" ? (
-					<Settings changed={reload} />
-				) : view === "stats" ? (
-					stats && <Dashboard data={stats} />
+				{!sheet && error && (
+					<p role="alert" className="feedback">
+						{error}
+					</p>
+				)}
+				{menuError && (
+					<div className="feedback">
+						<p role="alert">โหลดเมนูไม่ได้</p>
+						<button type="button" onClick={retry}>
+							โหลดเมนูใหม่
+						</button>
+					</div>
+				)}
+				{undoItems.length > 0 && (
+					<div className="notice">
+						<span role="status">ย้าย {undoItems.length} รายการลงถังขยะแล้ว</span>
+						<button
+							type="button"
+							disabled={busy}
+							onClick={() =>
+								void undo().then((restored) => {
+									if (restored) setNotice("กู้คืนแล้ว");
+								})
+							}
+						>
+							<Undo2 aria-hidden="true" />
+							เลิกทำ
+						</button>
+						<button
+							type="button"
+							className="icon"
+							aria-label="ปิดการแจ้งเตือน"
+							onClick={dismissUndo}
+						>
+							<X aria-hidden="true" />
+						</button>
+					</div>
+				)}
+				{notice && (
+					<p role="status" className="feedback">
+						{notice}
+					</p>
+				)}
+				{secondary ? (
+					<SecondaryPage view={view} revision={revision} reload={reload} />
 				) : (
 					<>
 						{folder && (
-							<label>
-								ย้ายหมวดไป{" "}
+							<label className="folder-parent">
+								ย้ายหมวดไป
 								<select
 									value={folder.parent_id ?? 0}
-									onChange={(e) => {
-										const parent_id = Number(e.target.value) || null;
-										run(async () => {
+									disabled={busy}
+									onChange={(event) => {
+										const parent_id = Number(event.target.value) || null;
+										void run(async () => {
 											await api("folders/" + folder.id, "PATCH", {
 												version: folder.version,
 												parent_id,
@@ -297,47 +306,87 @@ export function LibraryShell() {
 									}}
 								>
 									<option value="0">ระดับบนสุด</option>
-									{options}
+									{folderOptions}
 								</select>
 							</label>
 						)}
 						{chosen.length > 0 && (
 							<BulkBar
 								chosen={chosen}
-								options={options}
-								patch={(items, data) => patch(items, data, true)}
+								options={folderOptions}
+								busy={busy || loading}
+								patch={(items, data) => void update(items, data, true)}
 								view={view}
 							/>
 						)}
 						<BookmarkList
 							loading={loading}
+							error={listError || (view === "inbox" && menuError && !folder)}
 							rows={rows}
-							query={query}
+							hasFilters={hasFilters}
 							grid={grid}
+							busy={busy}
 							selected={selected}
 							onSelect={(id, checked) =>
-								setSelected(
+								setSelected((previous) =>
 									checked
-										? [...selected, id]
-										: selected.filter((current) => current !== id),
+										? [...previous, id]
+										: previous.filter((value) => value !== id),
 								)
 							}
-							onEdit={setEditing}
-							patch={patch}
+							onEdit={(row) => {
+								setError("");
+								setSheet(row);
+							}}
+							patch={(items, data) => void update(items, data)}
 							page={page}
 							hasMore={hasMore}
-							changePage={changePage}
+							changePage={(direction) => {
+								changePage(direction);
+								scrollTop();
+							}}
+							retry={retry}
+							clearFilters={clearFilters}
+							onAdd={openAdd}
 						/>
 					</>
 				)}
 			</main>
-			<EditDialog
-				editing={editing}
-				error={error}
-				options={editOptions}
-				onClose={() => setEditing(undefined)}
-				patch={patch}
+			<BottomNav
+				view={view}
+				go={go}
+				onFolders={() => setSheet("navigation")}
+				onAdd={openAdd}
 			/>
+			{sheet === "navigation" && (
+				<Sheet title="หมวดและมุมมอง" onClose={() => setSheet(undefined)}>
+					<div className="sheet-body">
+						{error && <p role="alert">{error}</p>}
+						{navigation}
+					</div>
+				</Sheet>
+			)}
+			{sheet === "add" && (
+				<AddSheet
+					onClose={() => setSheet(undefined)}
+					onAdded={() => {
+						go("library");
+						reload();
+						setNotice("บันทึกลิงก์แล้ว");
+					}}
+				/>
+			)}
+			{editing && (
+				<EditSheet
+					key={editing.id}
+					editing={editing}
+					error={error}
+					busy={busy}
+					options={editOptions}
+					onClose={() => setSheet(undefined)}
+					patch={(items, data) => void update(items, data)}
+				/>
+			)}
 		</div>
 	);
 }

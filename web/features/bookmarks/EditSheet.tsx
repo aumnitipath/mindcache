@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Trash2, X } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { Trash2 } from "lucide-react";
+import { Sheet } from "../../components/Sheet";
 import { cleanTags, type Patch, type Row } from "../../../shared/bookmarks";
 
 function changes(row: Row, data: FormData): Patch {
@@ -23,57 +24,53 @@ function changes(row: Row, data: FormData): Patch {
 	return patch;
 }
 
-export function EditDialog({
+export function EditSheet({
 	editing,
 	error,
+	busy,
 	options,
 	onClose,
 	patch,
 }: {
-	editing: Row | undefined;
+	editing: Row;
+	busy: boolean;
 	error: string;
 	options: ReactNode;
 	onClose: () => void;
 	patch: (items: Row[], data: Patch) => void;
 }) {
-	const dialog = useRef<HTMLDialogElement>(null);
 	const [validation, setValidation] = useState("");
-	useEffect(() => {
-		setValidation("");
-		if (editing) dialog.current?.showModal();
-		else dialog.current?.close();
-	}, [editing]);
 	return (
-		<dialog ref={dialog} onClose={onClose}>
-			{editing && (
-				<form
-					key={editing.id}
-					onSubmit={(e) => {
-						e.preventDefault();
-						const data = new FormData(e.currentTarget);
-						if (!String(data.get("title")).trim()) {
-							setValidation("กรุณาระบุชื่อ");
-							return;
-						}
-						let diff: Patch;
-						try {
-							diff = changes(editing, data);
-						} catch {
-							setValidation("ใช้ได้ไม่เกิน 20 แท็ก แท็กละไม่เกิน 40 ตัวอักษร");
-							return;
-						}
-						setValidation("");
-						if (Object.keys(diff).length) patch([editing], diff);
-						else onClose();
-					}}
-				>
-					<div className="title">
-						<h2>แก้ไขบุ๊กมาร์ก</h2>
-						<button type="button" aria-label="ปิด" onClick={onClose}>
-							<X />
-						</button>
-					</div>
-					{editing.original_url && <p>{editing.original_url}</p>}
+		<Sheet title="แก้ไขบุ๊กมาร์ก" onClose={onClose} busy={busy}>
+			<form
+				key={editing.id}
+				onSubmit={(e) => {
+					e.preventDefault();
+					if (busy) return;
+					const data = new FormData(e.currentTarget);
+					if (!String(data.get("title")).trim()) {
+						setValidation("กรุณาระบุชื่อ");
+						return;
+					}
+					let diff: Patch;
+					try {
+						diff = changes(editing, data);
+					} catch {
+						setValidation("ใช้ได้ไม่เกิน 20 แท็ก แท็กละไม่เกิน 40 ตัวอักษร");
+						return;
+					}
+					setValidation("");
+					if (Object.keys(diff).length) patch([editing], diff);
+					else onClose();
+				}}
+			>
+				<div className="sheet-body">
+					{editing.original_url && (
+						<details>
+							<summary>ลิงก์ต้นฉบับ</summary>
+							<p>{editing.original_url}</p>
+						</details>
+					)}
 					{editing.original_content &&
 						editing.original_content !== editing.original_url && (
 							<details>
@@ -89,18 +86,27 @@ export function EditDialog({
 							required
 							name="title"
 							maxLength={250}
+							readOnly={busy}
 							defaultValue={editing.title}
 						/>
 					</label>
 					<label>
 						หมวด
-						<select name="folder" defaultValue={editing.folder_id}>
+						<select
+							name="folder"
+							defaultValue={editing.folder_id}
+							disabled={busy}
+						>
 							{options}
 						</select>
 					</label>
 					<label>
 						แท็ก
-						<input name="tags" defaultValue={editing.tags.join(" ")} />
+						<input
+							name="tags"
+							readOnly={busy}
+							defaultValue={editing.tags.join(" ")}
+						/>
 					</label>
 					<label>
 						โน้ต
@@ -108,30 +114,36 @@ export function EditDialog({
 							name="note"
 							maxLength={1500}
 							rows={4}
+							readOnly={busy}
 							defaultValue={editing.note}
 						/>
 					</label>
 					{editing.link_status && <p>ตรวจลิงก์ · {editing.link_status}</p>}
 					{editing.summary && <p>จากข้อมูลหน้าเว็บ · {editing.summary}</p>}
-					{(validation || error) && <p role="alert">{validation || error}</p>}
-					<div className="flex justify-between">
-						<button
-							type="button"
-							onClick={() =>
-								patch([editing], {
-									deleted_at: editing.deleted_at ? null : Date.now(),
-								})
-							}
-						>
-							<Trash2 />
-							{editing.deleted_at ? "กู้คืน" : "ลบ"}
-						</button>
-						<button type="submit" className="primary">
-							บันทึก
-						</button>
-					</div>
-				</form>
-			)}
-		</dialog>
+				</div>
+				{(error || validation) && (
+					<p className="sheet-error" role="alert">
+						{error || validation}
+					</p>
+				)}
+				<div className="sheet-actions">
+					<button
+						type="button"
+						disabled={busy}
+						onClick={() =>
+							patch([editing], {
+								deleted_at: editing.deleted_at ? null : Date.now(),
+							})
+						}
+					>
+						<Trash2 aria-hidden="true" />
+						{editing.deleted_at ? "กู้คืน" : "ลบ"}
+					</button>
+					<button type="submit" className="primary" disabled={busy}>
+						บันทึก
+					</button>
+				</div>
+			</form>
+		</Sheet>
 	);
 }

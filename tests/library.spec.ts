@@ -46,6 +46,12 @@ async function fixture(
 		rejectExport: false,
 		mismatch: false,
 		rejectBulk: false,
+		rejectList: false,
+		rejectPatch: false,
+		rejectSession: false,
+		sessionUnavailable: false,
+		listReady: undefined as Promise<void> | undefined,
+		newerTrash: false,
 	};
 	const items = rows
 		.slice(0, exportSize)
@@ -108,7 +114,18 @@ async function fixture(
 	await page.addInitScript(() => {
 		const events = new Map<string, () => void>();
 		const opened: string[] = [];
+		const back = new Set<() => void>();
 		const webApp = {
+			BackButton: {
+				show: () => {
+					document.documentElement.dataset.back = "visible";
+				},
+				hide: () => {
+					document.documentElement.dataset.back = "hidden";
+				},
+				onClick: (handler: () => void) => back.add(handler),
+				offClick: (handler: () => void) => back.delete(handler),
+			},
 			initData: "fixture-init-data",
 			ready() {},
 			expand() {},
@@ -120,6 +137,9 @@ async function fixture(
 		window.addEventListener("messagetheme", () => {
 			webApp.colorScheme = "dark";
 			events.get("themeChanged")?.();
+		});
+		window.addEventListener("messageback", () => {
+			for (const handler of back) handler();
 		});
 		window.addEventListener("messageopened", () => {
 			document.documentElement.dataset.opened = opened.join(" ");
@@ -153,9 +173,18 @@ async function fixture(
 				});
 			}
 			if (method === "POST" && path === "/api/session")
-				return route.fulfill({ status: 401, json: {} });
+				return state.rejectSession
+					? route.abort("internetdisconnected")
+					: route.fulfill({
+							status: state.sessionUnavailable ? 503 : 401,
+							json: {},
+						});
 			if (method === "POST" && path === "/api/session/reload")
-				return route.fulfill({ json: { token: "fixture-bearer" } });
+				return state.sessionUnavailable
+					? route.fulfill({ status: 503, json: {} })
+					: route.fulfill({ json: { token: "fixture-bearer" } });
+			if (method === "DELETE" && path === "/api/session")
+				return route.fulfill({ json: { ok: true } });
 			if (path.startsWith("/api/")) {
 				expect(request.headers().authorization).toBe("Bearer fixture-bearer");
 				if (state.expired) return route.fulfill({ status: 401, json: {} });
@@ -233,6 +262,8 @@ async function fixture(
 				return route.fulfill({ json: { added: data.items.length } });
 			}
 			if (method === "GET" && path === "/api/bookmarks") {
+				await state.listReady;
+				if (state.rejectList) return route.abort("internetdisconnected");
 				const cursor = url.searchParams.get("cursor");
 				const offset = cursor === "next+10" ? 10 : 0;
 				const query = url.searchParams.get("q") ?? "";
@@ -263,7 +294,14 @@ async function fixture(
 			if (method === "POST" && path === "/api/bookmarks/bulk") {
 				const data = request.postDataJSON() as (typeof bulk)[number];
 				bulk.push(data);
-				if (state.rejectBulk) return route.fulfill({ status: 409, json: {} });
+				if (
+					state.rejectBulk ||
+					data.items.some(
+						({ id, version }) =>
+							rows.find((row) => row.id === id)?.version !== version,
+					)
+				)
+					return route.fulfill({ status: 409, json: {} });
 				for (const item of data.items) {
 					const row = rows.find((entry) => entry.id === item.id);
 					expect(row?.version).toBe(item.version);
@@ -287,8 +325,13 @@ async function fixture(
 					patch: Patch;
 				};
 				expect(data.version).toBe(row.version);
+				if (state.rejectPatch) return route.fulfill({ status: 409, json: {} });
 				patches.push({ id: row.id, ...data });
 				Object.assign(row, data.patch, { version: row.version + 1 });
+				if (state.newerTrash && data.patch.deleted_at) {
+					row.deleted_at = now.valueOf() + 60_000;
+					row.version += 2;
+				}
 				row.folder =
 					folders.find((entry) => entry.id === row.folder_id)?.name ?? "";
 				return route.fulfill({ json: row });
@@ -303,7 +346,7 @@ async function fixture(
 	await expect(page.getByRole("heading", { name: "คลังทั้งหมด" })).toBeVisible();
 	if (!foldersReady)
 		await expect(
-			page.getByRole("button", { name: "คลังทั้งหมด 11", includeHidden: true }),
+			page.locator(".sidebar .nav-list button").filter({ hasText: "บทความ" }),
 		).toHaveCount(1);
 	return {
 		rows,
@@ -328,7 +371,6 @@ test("library layout, theme, search, keyboard, bulk actions, drag and session", 
 	expect(startupRequests).toEqual([
 		"GET /api/bookmarks",
 		"GET /api/folders",
-		"GET /api/stats",
 		"GET /api/tags",
 		"GET /app/",
 		"GET /js/telegram-web-app.js",
@@ -377,7 +419,10 @@ test("library layout, theme, search, keyboard, bulk actions, drag and session", 
 	);
 	await expect.poll(() => opens).toEqual([2]);
 
-	const edit = page.getByRole("button", { name: /คู่มือที่เก็บไว้อ่าน 1 กลับมาอ่าน/ });
+	const edit = page.getByRole("button", {
+		name: "คู่มือที่เก็บไว้อ่าน 1",
+		exact: true,
+	});
 	await edit.focus();
 	await page.keyboard.press("Enter");
 	await expect(page.getByRole("dialog")).toBeVisible();
@@ -533,7 +578,9 @@ test("A3 · note edits preserve imported tags containing spaces", async ({
 	const { patches, rows, unexpected } = await fixture(page, bookmarks.length, {
 		tags,
 	});
-	await page.getByRole("button", { name: /คู่มือที่เก็บไว้อ่าน 1 กลับมาอ่าน/ }).click();
+	await page
+		.getByRole("button", { name: "คู่มือที่เก็บไว้อ่าน 1", exact: true })
+		.click();
 	const dialog = page.getByRole("dialog");
 	await dialog.getByLabel("โน้ต").fill("บันทึกเพิ่ม");
 	await dialog.getByRole("button", { name: "บันทึก" }).click();
@@ -547,7 +594,10 @@ test("A3 · unchanged normalized fields do not trigger a PATCH and tags have a l
 	page,
 }) => {
 	const { patches, unexpected } = await fixture(page);
-	const edit = page.getByRole("button", { name: /คู่มือที่เก็บไว้อ่าน 1 กลับมาอ่าน/ });
+	const edit = page.getByRole("button", {
+		name: "คู่มือที่เก็บไว้อ่าน 1",
+		exact: true,
+	});
 	await edit.click();
 	const dialog = page.getByRole("dialog");
 	await dialog.getByLabel("ชื่อ").fill(" คู่มือที่เก็บไว้อ่าน 1 ");
@@ -601,7 +651,9 @@ test("A3 · note edits preserve a folder missing from the menu", async ({
 		folder_id: 3,
 		folder: "หมวดเดิม",
 	});
-	await page.getByRole("button", { name: /คู่มือที่เก็บไว้อ่าน 1 กลับมาอ่าน/ }).click();
+	await page
+		.getByRole("button", { name: "คู่มือที่เก็บไว้อ่าน 1", exact: true })
+		.click();
 	const dialog = page.getByRole("dialog");
 	await dialog.getByLabel("โน้ต").fill("แก้เฉพาะโน้ต");
 	await dialog.getByRole("button", { name: "บันทึก" }).click();
@@ -625,7 +677,9 @@ test("A3 · late folder options retain the original selection and allow delibera
 		{ folder_id: 2, folder: "บทความ" },
 		ready,
 	);
-	await page.getByRole("button", { name: /คู่มือที่เก็บไว้อ่าน 1 กลับมาอ่าน/ }).click();
+	await page
+		.getByRole("button", { name: "คู่มือที่เก็บไว้อ่าน 1", exact: true })
+		.click();
 	const dialog = page.getByRole("dialog");
 	const folder = dialog.getByLabel("หมวด");
 	const pending = await folder.inputValue();
@@ -698,7 +752,10 @@ test("A2 · trash offers only bulk restore and sends the entire selection", asyn
 	const { rows, bulk, unexpected } = await fixture(page);
 	rows[0].deleted_at = rows[1].deleted_at = now.valueOf();
 	if (isMobile)
-		await page.getByRole("button", { name: "เมนู", exact: true }).click();
+		await page
+			.getByRole("navigation", { name: "เมนูหลัก" })
+			.getByRole("button", { name: "หมวด", exact: true })
+			.click();
 	await page.getByRole("button", { name: "ถังขยะ", exact: true }).click();
 	const select = page.getByRole("checkbox");
 	await expect(select).toHaveCount(2);
@@ -723,4 +780,405 @@ test("A2 · trash offers only bulk restore and sends the entire selection", asyn
 	]);
 	expect(rows.slice(0, 2).map((r) => r.deleted_at)).toEqual([null, null]);
 	expect(unexpected).toEqual([]);
+});
+
+test("C1 · failed search offers retry without showing results from another query", async ({
+	page,
+}) => {
+	const { state } = await fixture(page);
+	state.rejectList = true;
+	const search = page.getByRole("searchbox", { name: "ค้นหา" });
+	await search.fill("คู่มือที่เก็บไว้อ่าน 10");
+	await expect(page.getByRole("alert")).toContainText("โหลดรายการไม่ได้");
+	await expect(page.locator("article")).toHaveCount(0);
+	await expect(page.getByText("ไม่พบผลการค้นหา")).toBeHidden();
+	state.rejectList = false;
+	await page.getByRole("button", { name: "ลองใหม่" }).click();
+	await expect(search).toHaveValue("คู่มือที่เก็บไว้อ่าน 10");
+	await expect(page.locator("article")).toHaveCount(1);
+	await expect(page.locator("article")).toContainText("คู่มือที่เก็บไว้อ่าน 10");
+});
+
+test("C1 · layout and sheet at Thai content widths in both themes", async ({
+	browser,
+}, info) => {
+	const mobile = info.project.name === "mobile";
+	const sizes = mobile
+		? [
+				{ width: 320, height: 660 },
+				{ width: 390, height: 844 },
+				{ width: 430, height: 860 },
+				{ width: 844, height: 390 },
+			]
+		: [
+				{ width: 768, height: 1024 },
+				{ width: 1366, height: 900 },
+			];
+	for (const viewport of sizes) {
+		const page = await browser.newPage({
+			viewport,
+			isMobile: mobile,
+			hasTouch: mobile,
+			reducedMotion: "reduce",
+			baseURL: "https://test.example",
+		});
+		try {
+			const title = "คู่มือจัดการประสิทธิภาพสำหรับทีมพัฒนาที่เก็บไว้อ่านซ้ำ ".repeat(3).trim();
+			const { unexpected, opens, patches } = await fixture(page, 11, {
+				title,
+				original_url: "https://example.test/" + "long".repeat(250),
+				tags: ["รายละเอียดสำหรับทีม ".repeat(3).trim(), "หัวข้อ", "อีกแท็ก"],
+				note: "ทบทวนผลก่อนปรับคำสั่งค้นหาในฐานข้อมูล",
+			});
+			await expect(
+				page.getByRole("button", {
+					name: viewport.width < 1024 ? "รายการ" : "ตาราง",
+					exact: true,
+				}),
+			).toHaveAttribute("aria-pressed", "true");
+			const card = page.locator("article").filter({ hasText: title });
+			const favorite = card.getByRole("button", { name: "สลับรายการโปรด" });
+			const open = card.getByRole("link", { name: "เปิด " + title });
+			await favorite.click();
+			await expect(favorite).toHaveAttribute("aria-pressed", "false");
+			expect(patches[0]).toEqual({ id: 2, version: 1, patch: { favorite: 0 } });
+			await open.click();
+			await expect.poll(() => opens).toEqual([2]);
+
+			for (const theme of ["light", "dark"]) {
+				if (theme === "dark") {
+					await page.evaluate(() =>
+						window.dispatchEvent(new Event("messagetheme")),
+					);
+				}
+				await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+				await expect
+					.poll(() =>
+						page.evaluate(() => {
+							const main = document.querySelector("main");
+							return (
+								!!main &&
+								main.scrollWidth <= main.clientWidth &&
+								document.documentElement.scrollWidth <= window.innerWidth
+							);
+						}),
+					)
+					.toBe(true);
+				for (const control of [favorite, open, card.getByRole("checkbox")]) {
+					const bounds = await control.boundingBox();
+					expect(bounds?.width).toBeGreaterThanOrEqual(44);
+					expect(bounds?.height).toBeGreaterThanOrEqual(44);
+				}
+				await page.locator("main").evaluate((element) => {
+					element.scrollTop = 0;
+				});
+				await page.screenshot({
+					path: info.outputPath(`library-${viewport.width}-${theme}.png`),
+					animations: "disabled",
+				});
+			}
+			const editor = card.getByRole("button", {
+				name: new RegExp(title.slice(0, 30)),
+			});
+			await editor.focus();
+			await page.keyboard.press("Enter");
+			const sheet = page.getByRole("dialog", { name: "แก้ไขบุ๊กมาร์ก" });
+			await expect(sheet).toBeVisible();
+			await expect(page.locator("html")).toHaveAttribute(
+				"data-back",
+				"visible",
+			);
+			await page.keyboard.press("Shift+Tab");
+			await page.keyboard.press("Tab");
+			await expect
+				.poll(() =>
+					sheet.evaluate((element) => element.contains(document.activeElement)),
+				)
+				.toBe(true);
+			// Simulate a reduced visual viewport and a Telegram bottom inset.
+			await page.evaluate(() =>
+				document.documentElement.style.setProperty(
+					"--tg-content-safe-area-inset-bottom",
+					"22px",
+				),
+			);
+			const focusedNote = sheet.getByLabel("โน้ต");
+			await focusedNote.focus();
+			await page.setViewportSize({ ...viewport, height: 390 });
+			await expect
+				.poll(() =>
+					focusedNote.evaluate((element) => {
+						const control = element.getBoundingClientRect();
+						const body = element
+							.closest(".sheet-body")
+							?.getBoundingClientRect();
+						return (
+							body &&
+							Math.min(control.bottom, body.bottom) -
+								Math.max(control.top, body.top)
+						);
+					}),
+				)
+				.toBeGreaterThanOrEqual(24);
+			const save = sheet.getByRole("button", { name: "บันทึก", exact: true });
+			const action = await save.boundingBox();
+			expect((action?.y ?? 390) + (action?.height ?? 0)).toBeLessThanOrEqual(
+				368,
+			);
+			await page.screenshot({
+				path: info.outputPath(`sheet-${viewport.width}-dark.png`),
+				animations: "disabled",
+			});
+			await page.evaluate(() => window.dispatchEvent(new Event("messageback")));
+			await expect(sheet).toBeHidden();
+			await expect(page.locator("html")).toHaveAttribute("data-back", "hidden");
+			await expect(editor).toBeFocused();
+			expect(unexpected).toEqual([]);
+		} finally {
+			await page.close();
+		}
+	}
+});
+
+test("C1 · conflict keeps the draft and a trash move can be undone on version", async ({
+	page,
+}) => {
+	const { state, rows, bulk, unexpected } = await fixture(page);
+	const card = page
+		.locator("article")
+		.filter({ hasText: "คู่มือที่เก็บไว้อ่าน 1" })
+		.first();
+	const edit = card.getByRole("button", {
+		name: "คู่มือที่เก็บไว้อ่าน 1",
+		exact: true,
+	});
+	await edit.click();
+	const sheet = page.getByRole("dialog", { name: "แก้ไขบุ๊กมาร์ก" });
+	const note = sheet.getByLabel("โน้ต");
+	await note.fill("ร่างที่ยังไม่ได้บันทึก");
+	state.rejectPatch = true;
+	await sheet.getByRole("button", { name: "บันทึก", exact: true }).click();
+	await expect(sheet.getByRole("alert")).toContainText("โหลดใหม่");
+	await expect(note).toHaveValue("ร่างที่ยังไม่ได้บันทึก");
+	expect(rows[1].note).toBe("กลับมาอ่านตอนมีเวลา");
+	await page.keyboard.press("Escape");
+	state.rejectPatch = false;
+	await edit.click();
+	page.once("dialog", (dialog) => dialog.accept());
+	await sheet.getByRole("button", { name: "ลบ", exact: true }).click();
+	await expect(
+		page.getByRole("status").filter({ hasText: "ย้าย 1 รายการลงถังขยะแล้ว" }),
+	).toBeVisible();
+	await page.getByRole("button", { name: "เลิกทำ" }).click();
+	await expect(
+		page.getByRole("status").filter({ hasText: "กู้คืนแล้ว" }),
+	).toBeVisible();
+	expect(bulk.at(-1)).toEqual({
+		items: [{ id: 2, version: 2 }],
+		patch: { deleted_at: null },
+	});
+	expect(rows[1]).toMatchObject({
+		deleted_at: null,
+		version: 3,
+		note: "กลับมาอ่านตอนมีเวลา",
+	});
+	expect(unexpected).toEqual([]);
+});
+
+test("C1 · saved layout is the only client preference and secondary pages load on demand", async ({
+	page,
+}, info) => {
+	const { startup, unexpected } = await fixture(page);
+	const desktop = info.project.name === "desktop";
+	await page
+		.getByRole("button", { name: desktop ? "รายการ" : "ตาราง", exact: true })
+		.click();
+	await page.getByRole("searchbox").fill("คำค้นส่วนตัวจำลอง");
+	await expect(page.getByText("ไม่พบผลการค้นหา")).toBeVisible();
+	expect(
+		await page.evaluate(() => ({
+			local: { ...localStorage },
+			session: { ...sessionStorage },
+		})),
+	).toEqual({
+		local: { "mindcache-layout": desktop ? "list" : "grid" },
+		session: {},
+	});
+	await expect(page.getByRole("button", { name: "ล้างตัวกรอง" })).toBeVisible();
+	await page.getByRole("button", { name: "ล้างตัวกรอง" }).click();
+	await expect(page.locator("article")).toHaveCount(10);
+	expect(startup).not.toContain("GET /api/stats");
+	expect(startup).not.toContain("GET /api/settings");
+	expect(startup.filter((entry) => entry === "GET script")).toHaveLength(1);
+	await page.reload();
+	await expect(page.getByRole("searchbox")).toHaveValue("");
+	await expect(
+		page.getByRole("button", {
+			name: desktop ? "รายการ" : "ตาราง",
+			exact: true,
+		}),
+	).toHaveAttribute("aria-pressed", "true");
+	await page.getByRole("button", { name: "ตั้งค่า", exact: true }).first().click();
+	await expect(
+		page.getByRole("heading", { name: "นำเข้าและสำรองข้อมูล" }),
+	).toBeVisible();
+	expect(startup).toContain("GET /api/settings");
+	expect(startup).not.toContain("GET /api/stats");
+	if (!desktop)
+		await page
+			.getByRole("navigation", { name: "เมนูหลัก" })
+			.getByRole("button", { name: "หมวด", exact: true })
+			.click();
+	await page.getByRole("button", { name: "ภาพรวม", exact: true }).click();
+	await expect(
+		page.getByRole("heading", { name: "บันทึกย้อนหลัง 30 วัน" }),
+	).toBeVisible();
+	expect(startup).toContain("GET /api/stats");
+	expect(unexpected).toEqual([]);
+});
+
+test("C1 · initial connection can retry and an empty library offers capture", async ({
+	page,
+}) => {
+	const { state, rows, unexpected } = await fixture(page);
+	rows.splice(0);
+	state.rejectSession = true;
+	await page.reload();
+	await expect(
+		page.getByRole("heading", { name: "เชื่อมต่อ MindCache ไม่ได้" }),
+	).toBeVisible();
+	state.rejectSession = false;
+	await page.getByRole("button", { name: "ลองใหม่" }).click();
+	const empty = page.locator(".empty");
+	await expect(
+		empty.getByRole("heading", { name: "ยังไม่มีรายการ" }),
+	).toBeVisible();
+	await empty.getByRole("button", { name: "เพิ่มลิงก์" }).click();
+	await expect(page.getByRole("dialog", { name: "เพิ่มลิงก์" })).toBeVisible();
+	expect(unexpected).toEqual([]);
+});
+
+test("C1 · undo cannot restore a later trash operation from a fresher PATCH response", async ({
+	page,
+}) => {
+	const { state, rows, bulk } = await fixture(page);
+	state.newerTrash = true;
+	await page
+		.getByRole("button", { name: "คู่มือที่เก็บไว้อ่าน 1", exact: true })
+		.click();
+	page.once("dialog", (dialog) => dialog.accept());
+	await page
+		.getByRole("dialog")
+		.getByRole("button", { name: "ลบ", exact: true })
+		.click();
+	await page.getByRole("button", { name: "เลิกทำ" }).click();
+	await expect.poll(() => bulk.at(-1)?.items).toEqual([{ id: 2, version: 2 }]);
+	await expect(page.getByRole("alert")).toContainText("โหลดใหม่");
+	expect(rows[1]).toMatchObject({
+		deleted_at: now.valueOf() + 60_000,
+		version: 4,
+	});
+});
+
+test("C1 · stale card actions wait for the refreshed row version", async ({
+	page,
+}) => {
+	const { state, patches } = await fixture(page);
+	let release!: () => void;
+	state.listReady = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const edit = page.getByRole("button", {
+		name: "คู่มือที่เก็บไว้อ่าน 1",
+		exact: true,
+	});
+	const card = page.locator("article").filter({ has: edit });
+	try {
+		await card.getByRole("button", { name: "สลับรายการโปรด" }).click();
+		await expect.poll(() => patches.length).toBe(1);
+		await expect(edit).toHaveAttribute("aria-disabled", "true");
+		await edit.dispatchEvent("click");
+		await expect(page.getByRole("dialog")).toBeHidden();
+	} finally {
+		release();
+	}
+	await edit.click();
+	await page.getByRole("dialog").getByLabel("โน้ต").fill("บันทึกจากข้อมูลล่าสุด");
+	await page.getByRole("button", { name: "บันทึก", exact: true }).click();
+	await expect.poll(() => patches.at(-1)?.version).toBe(2);
+});
+
+test("C1 · manual trash recovery clears the previous undo action", async ({
+	page,
+}, info) => {
+	const { rows } = await fixture(page);
+	await page
+		.getByRole("button", { name: "คู่มือที่เก็บไว้อ่าน 1", exact: true })
+		.click();
+	page.once("dialog", (dialog) => dialog.accept());
+	await page
+		.getByRole("dialog")
+		.getByRole("button", { name: "ลบ", exact: true })
+		.click();
+	await expect(page.getByRole("button", { name: "เลิกทำ" })).toBeVisible();
+	if (info.project.name === "mobile")
+		await page
+			.getByRole("navigation", { name: "เมนูหลัก" })
+			.getByRole("button", { name: "หมวด", exact: true })
+			.click();
+	await page.getByRole("button", { name: "ถังขยะ", exact: true }).click();
+	await page.getByRole("button", { name: "กู้คืน", exact: true }).click();
+	await expect(page.getByRole("button", { name: "เลิกทำ" })).toBeHidden();
+	expect(rows[1]).toMatchObject({ deleted_at: null, version: 3 });
+});
+
+test("C1 · server unavailable can retry and deliberate logout has no expiry notice", async ({
+	page,
+}) => {
+	const { state } = await fixture(page);
+	state.sessionUnavailable = true;
+	await page.reload();
+	await expect(
+		page.getByRole("heading", { name: "เชื่อมต่อ MindCache ไม่ได้" }),
+	).toBeVisible();
+	state.sessionUnavailable = false;
+	await page.getByRole("button", { name: "ลองใหม่" }).click();
+	await page.getByRole("button", { name: "ตั้งค่า", exact: true }).first().click();
+	await page.getByRole("button", { name: "ออกจากระบบ", exact: true }).click();
+	await expect(
+		page.getByRole("heading", { name: "เปิด MindCache จาก Telegram" }),
+	).toBeVisible();
+	await expect(page.getByText("เซสชันหมดอายุ", { exact: false })).toBeHidden();
+});
+
+test("C1 · closing details preserves the library scroll and cursor page", async ({
+	page,
+}) => {
+	await fixture(page);
+	const target = page.getByRole("button", {
+		name: "คู่มือที่เก็บไว้อ่าน 9",
+		exact: true,
+	});
+	const main = page.locator("main");
+	await target.scrollIntoViewIfNeeded();
+	const initialScroll = await main.evaluate((element) => element.scrollTop);
+	expect(initialScroll).toBeGreaterThan(0);
+	await target.click();
+	await expect(page.getByRole("dialog")).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect(target).toBeFocused();
+	expect(await main.evaluate((element) => element.scrollTop)).toBe(
+		initialScroll,
+	);
+	await page.getByRole("button", { name: "ถัดไป", exact: true }).click();
+	const older = page.getByRole("button", {
+		name: "คู่มือที่เก็บไว้อ่าน 10",
+		exact: true,
+	});
+	await older.click();
+	await expect(page.getByRole("dialog")).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect(older).toBeFocused();
+	await expect(page.getByText("หน้า 2", { exact: true })).toBeVisible();
+	await expect(page.locator("article")).toHaveCount(1);
 });

@@ -20,16 +20,16 @@ export function FolderTree({
 				<div key={f.id}>
 					<button
 						type="button"
-						className={activeFolderId === f.id ? "active" : ""}
-						style={{ paddingLeft: 12 + depth * 12 }}
+						aria-current={activeFolderId === f.id ? "page" : undefined}
+						style={{ paddingLeft: 12 + Math.min(depth, 8) * 12 }}
 						onClick={() => go("folder:" + f.id)}
 						onDragOver={(e) => e.preventDefault()}
 						onDrop={(e) =>
 							onMove(Number(e.dataTransfer.getData("text/plain")), f.id)
 						}
 					>
-						<Folder />
-						{f.name}
+						<Folder aria-hidden="true" />
+						<span>{f.name}</span>
 					</button>
 					{tree(f.id, depth + 1)}
 				</div>

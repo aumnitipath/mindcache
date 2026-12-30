@@ -1,6 +1,5 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
-import type { Folder as FolderRow, Row } from "../../shared/bookmarks";
-import type { Stats } from "../features/dashboard/Dashboard";
+import type { Folder, Row } from "../../shared/bookmarks";
 import { api } from "../services/client";
 
 type Page = { items: Row[]; nextCursor: string | null; hasMore: boolean };
@@ -9,92 +8,99 @@ export function useLibraryData({
 	view,
 	query,
 	revision,
+	listActive,
 	setSelected,
-	setError,
 }: {
 	view: string;
 	query: string;
 	revision: number;
+	listActive: boolean;
 	setSelected: Dispatch<SetStateAction<number[]>>;
-	setError: Dispatch<SetStateAction<string>>;
 }) {
-	const [rows, setRows] = useState<Row[]>([]),
-		[cursors, setCursors] = useState<string[]>([]),
-		[nextCursor, setNextCursor] = useState<string | null>(null),
-		[folders, setFolders] = useState<FolderRow[]>([]),
-		[tags, setTags] = useState<string[]>([]),
-		[stats, setStats] = useState<Stats>(),
-		[loading, setLoading] = useState(true);
+	const [cursors, setCursors] = useState<string[]>([]);
+	const [folders, setFolders] = useState<Folder[]>([]);
+	const [tags, setTags] = useState<string[]>([]);
+	const [menuError, setMenuError] = useState(false);
+	const [menuReady, setMenuReady] = useState(false);
+	const [result, setResult] = useState<{
+		key: string;
+		revision: number;
+		page: Page | null;
+	}>();
+
 	const cursor = cursors.at(-1);
+	// Folder IDs in the view are usable even before the menu request completes.
+	const folderId = view.startsWith("folder:")
+		? Number(view.slice(7))
+		: view === "inbox"
+			? folders.find((f) => f.name === "Inbox" && !f.parent_id)?.id
+			: undefined;
+	const waitingForInbox = view === "inbox" && !menuReady;
+	const folder = folders.find((f) => f.id === folderId);
+	const key = JSON.stringify([view, query, cursor, folderId]);
+	const current = result?.key === key ? result.page : undefined;
+	const loading = result?.key !== key || result.revision !== revision;
+	const listError = !loading && current === null;
+	const nextCursor = current?.hasMore && current.nextCursor;
+
 	function resetPage() {
 		setCursors([]);
 		setSelected([]);
 	}
 	function changePage(direction: "next" | "previous") {
 		if (loading || (direction === "next" && !nextCursor)) return;
-		setCursors(
+		setCursors((next) =>
 			direction === "next" && nextCursor
-				? [...cursors, nextCursor]
-				: cursors.slice(0, -1),
+				? [...next, nextCursor]
+				: next.slice(0, -1),
 		);
 		setSelected([]);
 	}
-	const folder = folders.find(
-		(f) =>
-			view === "folder:" + f.id ||
-			(view === "inbox" && f.name === "Inbox" && !f.parent_id),
-	);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: revision invalidates cached results after a write or manual refresh.
+
+	// biome-ignore lint/correctness/useExhaustiveDependencies: revision requests fresh menu data after mutations or manual refresh.
 	useEffect(() => {
 		let live = true;
-
-		Promise.all([
-			api<FolderRow[]>("folders"),
-			api<{ name: string }[]>("tags"),
-			api<Stats>("stats"),
-		])
-			.then(([fs, ts, s]) => {
-				if (live) {
-					setFolders(fs);
-					setTags(ts.map((t) => t.name));
-					setStats(s);
-				}
+		setMenuError(false);
+		Promise.all([api<Folder[]>("folders"), api<{ name: string }[]>("tags")])
+			.then(([values, tagRows]) => {
+				if (!live) return;
+				setFolders(values);
+				setTags(tagRows.map((tag) => tag.name));
+				setMenuReady(true);
 			})
-			.catch(() => setError("โหลดเมนูไม่ได้"));
+			.catch(() => {
+				if (live) setMenuError(true);
+			});
 		return () => {
 			live = false;
 		};
-	}, [revision, setError]);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: revision triggers a refresh after edits.
+	}, [revision]);
+
 	useEffect(() => {
+		if (!listActive || waitingForInbox) return;
 		let live = true;
-		setLoading(true);
-		setNextCursor(null);
 		const params = new URLSearchParams({ view, paged: "1", q: query });
 		if (cursor) params.set("cursor", cursor);
-		if (folder) params.set("folder", String(folder.id));
+		if (folderId) params.set("folder", String(folderId));
 		if (view.startsWith("tag:")) params.set("tag", view.slice(4));
 		const timer = setTimeout(
 			async () => {
 				try {
-					const result =
-						view === "inbox" && !folder
+					const page =
+						view === "inbox" && !folderId
 							? { items: [], hasMore: false, nextCursor: null }
 							: await api<Page>("bookmarks?" + params);
 					if (!live) return;
-					if (!result.items.length && cursor) {
-						setCursors((current) => current.slice(0, -1));
+					if (!page.items.length && cursor) {
+						setCursors((values) => values.slice(0, -1));
 						return;
 					}
-					setRows(result.items);
-					setNextCursor(result.hasMore ? result.nextCursor : null);
+					setResult({ key, revision, page });
 					setSelected((selected) =>
-						selected.filter((id) => result.items.some((row) => row.id === id)),
+						selected.filter((id) => page.items.some((row) => row.id === id)),
 					);
 				} catch {
-					if (live) setError("โหลดรายการไม่ได้");
-				} finally {
-					if (live) setLoading(false);
+					if (live) setResult({ key, revision, page: null });
 				}
 			},
 			query ? 250 : 0,
@@ -103,13 +109,24 @@ export function useLibraryData({
 			live = false;
 			clearTimeout(timer);
 		};
-	}, [view, folder, cursor, query, revision, setSelected, setError]);
+	}, [
+		listActive,
+		view,
+		folderId,
+		waitingForInbox,
+		cursor,
+		query,
+		key,
+		revision,
+		setSelected,
+	]);
 	return {
-		rows,
+		rows: listError ? [] : (current?.items ?? []),
+		listError,
 		folders,
 		folder,
 		tags,
-		stats,
+		menuError,
 		loading,
 		page: cursors.length + 1,
 		hasMore: !!nextCursor,
