@@ -158,7 +158,7 @@ AND EXISTS(SELECT 1 FROM processed_updates WHERE update_id=? AND nonce=?)`,
 				paths.set(path, 0);
 			}
 			folderSql =
-				"(SELECT id FROM folders WHERE owner_id=? AND name=? AND parent_id IS NULL)";
+				"(SELECT id FROM folders WHERE owner_id=? AND name=? AND ifnull(parent_id,0)=0)";
 		} else {
 			const feedFolder = entry.kind === "import" ? entry.feedFolder : undefined;
 			const folder =

@@ -189,6 +189,31 @@ test("capture saves URLs excluded by the fetch policy without queuing metadata",
 	assert.equal(await sql(e, "SELECT count(*) n FROM jobs").first("n"), 0);
 });
 
+test("capture finds the root Inbox without scanning the owner's folders", async () => {
+	const { e, request } = await library();
+	await sql(
+		e,
+		`WITH RECURSIVE f(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM f WHERE n<1000)
+		INSERT INTO folders(owner_id,name) SELECT ?, 'A'||n FROM f`,
+		e.OWNER_TELEGRAM_ID,
+	).run();
+	const inbox = await ensureFolder(e, ["Inbox"]);
+	let reads = 0;
+	e.DB = new Proxy(e.DB, {
+		get(target, key) {
+			if (key !== "batch") return Reflect.get(target, key);
+			return async (statements: D1PreparedStatement[]) => {
+				const results = await target.batch(statements);
+				for (const result of results) reads += result.meta.rows_read;
+				return results;
+			};
+		},
+	});
+	assert.equal((await request("bookmarks", { url })).status, 201);
+	assert.equal((await get(e, 1)).folder_id, inbox);
+	assert.ok(reads > 0 && reads < 100, `capture read ${reads} rows`);
+});
+
 test("capture locks an explicit nested folder, queues metadata once only when enabled", async () => {
 	const { e, request } = await library();
 	e.FETCH_ALLOWLIST = "example.org";
