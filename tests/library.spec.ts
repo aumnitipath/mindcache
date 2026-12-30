@@ -997,6 +997,36 @@ test("C1 · conflict keeps the draft and a trash move can be undone on version",
 	expect(unexpected).toEqual([]);
 });
 
+test("C1 · undo stays in view after trashing the last card on a scrolled page", async ({
+	page,
+}) => {
+	const { rows, unexpected } = await fixture(page);
+	const last = page.getByRole("button", {
+		name: "คู่มือที่เก็บไว้อ่าน 9",
+		exact: true,
+	});
+	await last.scrollIntoViewIfNeeded();
+	expect(
+		await page.locator("main").evaluate((el) => el.scrollTop),
+	).toBeGreaterThan(0);
+	await last.click();
+	page.once("dialog", (dialog) => dialog.accept());
+	await page
+		.getByRole("dialog")
+		.getByRole("button", { name: "ลบ", exact: true })
+		.click();
+	await expect(
+		page.getByRole("button", { name: "คู่มือที่เก็บไว้อ่าน 10" }),
+	).toBeVisible();
+	const undo = page.getByRole("button", { name: "เลิกทำ" });
+	await expect(undo).toBeInViewport({ ratio: 1 });
+	await undo.click();
+	await expect(undo).toBeHidden();
+	await expect(last).toBeVisible();
+	expect(rows[9]).toMatchObject({ deleted_at: null, version: 3 });
+	expect(unexpected).toEqual([]);
+});
+
 test("C1 · only layout is stored before a theme is chosen and secondary pages load on demand", async ({
 	page,
 }, info) => {

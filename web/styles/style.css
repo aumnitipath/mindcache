@@ -620,8 +620,13 @@ main {
 .notice {
 	flex-wrap: wrap;
 }
+.notice {
+	margin: 0 calc(16px + var(--safe-right)) 8px calc(16px + var(--safe-left));
+}
+.notice > span {
+	flex: 1;
+}
 .notice > button:first-of-type {
-	margin-left: auto;
 	color: var(--accent);
 }
 .bulk select {
@@ -800,9 +805,9 @@ input[type="file"]::file-selector-button {
 @media (min-width: 1024px) {
 	.layout {
 		grid-template-columns: 232px minmax(0, 1fr);
-		grid-template-rows: minmax(0, 1fr);
 	}
 	.sidebar {
+		grid-row: 1 / -1;
 		display: block;
 		overflow: auto;
 		scroll-padding: 12px;
@@ -813,6 +818,9 @@ input[type="file"]::file-selector-button {
 	}
 	.sidebar .brand {
 		margin: 0 6px 22px;
+	}
+	.notice {
+		margin-bottom: calc(8px + var(--safe-bottom));
 	}
 	.desktop {
 		display: inline-flex;
