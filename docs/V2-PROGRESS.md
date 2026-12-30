@@ -1,5 +1,52 @@
 # MindCache V2 · บันทึกตรวจรับ
 
+## Phase C · Mini App Redesign
+
+สาขา `feat/v2-phase-c` เริ่มจาก `9fd2ca81a647037dc092cef8f170f2e3284f28ff` ตรงกับ develop บน GitHub หลัง [PR #2](https://github.com/aumnitipath/mindcache/pull/2) รวม Phase B แล้ว [CI ของ merge SHA](https://github.com/aumnitipath/mindcache/actions/runs/52788334817/job/163394764321) ผ่าน เจ้าของอนุมัติการพัฒนาและ commits ในเครื่องสำหรับ Phase C
+
+- [หน้าคลังและรูปแบบ](guidelines/ui-design.md) เน้นค้นหา มือถือเริ่มที่ List เดสก์ท็อปมี sidebar 232px และ Grid 2–3 คอลัมน์ เปิดรายละเอียดด้วยชื่อ เปิดเว็บและสลับโปรดจากปุ่มแยก เลือกหลายรายการด้วย checkbox และลากย้ายบนเดสก์ท็อปได้
+- [การทำงานฝั่งเว็บ](guidelines/frontend.md) เพิ่ม sheet ที่คืนโฟกัส ใช้ Escape และ Telegram BackButton เมื่อรองรับ เก็บ draft เมื่อชน version และแยกสถานะคลังว่าง ผลค้นหาว่าง การเชื่อมต่อล้มเหลว และเซสชันหมดอายุ โหลด Settings, Dashboard และสถิติเมื่อเปิดหน้า
+- เพิ่มลิงก์ใน Inbox ผ่าน preview และ commit ของ `POST /api/import` เดิม ลิงก์ซ้ำไม่เปลี่ยนชื่อหรือ version ของรายการเดิม เลิกทำผูกกับเวอร์ชันหลังย้ายลงถังขยะ รายการที่ถูกเขียนทับจากอีกไคลเอนต์จะชน version guard ก่อนกู้คืน เก็บเฉพาะ preference ของ List/Grid ใน localStorage
+- ขอบเขตคือ React, CSS, regression tests และคู่มือ UI/API client ที่เกี่ยวข้อง ใช้ owner/session, CSP, schema, API และ dependencies เดิม หากต้องย้อน ให้ย้อนเฉพาะ assets ของ Mini App ไปยังรุ่นก่อนหน้า ข้อมูลที่เพิ่มหรือแก้ยังเปิดจากรุ่นเดิมได้
+
+### ผลวัดในเครื่อง
+
+เทียบชุด request ตาม [Playwright](../tests/library.spec.ts) ผ่าน Worker จริงใน Miniflare ด้วย fixture จาก [benchmark](../tests/benchmark.ts) อุ่น 3 รอบและวัด 20 รอบต่อกรณี ตัวเลขไม่รวมการเปิด session และการดาวน์โหลด static assets การเพิ่มลิงก์วัดเฉพาะ preview กับ commit การเปิดภาพรวมวัดแยกจากหน้าคลัง
+
+| จำนวนรายการ | เปิดคลัง Phase B → C | แถวอ่านตอนเปิดคลัง | เวลา p50 ในเครื่อง | เปิดภาพรวม | เพิ่มลิงก์ แถวอ่าน / เขียน |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 100 | 4 → 3 requests | 752 → 154 | 97.9 → 52.1 ms | 598 แถวอ่าน | 27 / 16 |
+| 1,000 | 4 → 3 requests | 7,002 → 1,054 | 98.7 → 51.4 ms | 5,948 แถวอ่าน | 117 / 16 |
+| 10,000 | 4 → 3 requests | 69,507 → 10,054 | 133.0 → 56.9 ms | 59,453 แถวอ่าน | 1,017 / 16 |
+
+สมมติคลัง 10,000 รายการ เปิดคลัง 20 ครั้ง เปิดภาพรวม 2 ครั้ง และเพิ่ม 5 ลิงก์ต่อวัน งานส่วนนี้รวมประมาณ 325,071 แถวอ่านและ 80 แถวเขียน เพิ่มลิงก์แต่ละครั้งอาจตามด้วยการ refresh รายการและเมนูเดิมอีกหนึ่งชุด ตัวอย่างนับเพิ่ม 5 ชุดจึงเป็นประมาณ 375,341 แถวอ่าน ตัวเลขยังต้องรวมงานบอต Cron การค้นหาและการเขียนทางอื่นตามการใช้งานจริง ดู [D1 Free Tier](https://developers.cloudflare.com/d1/platform/pricing/) และ [Workers Free Tier](https://developers.cloudflare.com/workers/platform/limits/) อัตราเวลาในเครื่องไม่ใช้แทน CPU หรือโควตาของบัญชีจริง
+
+ไฟล์เริ่มต้นที่ Vite รายงานหลัง gzip เปลี่ยนจาก JS 79.64 kB และ CSS 3.38 kB เป็น JS 81.03 kB และ CSS 4.51 kB เพิ่มรวม 2.52 kB โดย Settings 2.22 kB และ Dashboard 0.88 kB โหลดตามหน้า คำเตือน Vite เรื่อง directive ของ lucide-react พบทั้ง baseline และ candidate
+
+### ตรวจรับในเครื่องและผลรีวิวอิสระ
+
+ตรึง candidate สุดท้าย 147 ไฟล์ด้วย manifest SHA-256 `5e4a53e134c2ce552b6140b9e541f8d276039b6b8ab4bca15c91d9427d05e54a` บน base `9fd2ca81` ผู้ตรวจทั้งสองใช้สำเนาเดียวกันตาม hash และแยกผลทดสอบออกจาก working tree
+
+| รายการ | ผล |
+| --- | --- |
+| Baseline | **PASSED** `pnpm check` 107/107, dry-run build และ Playwright 28/28 |
+| Candidate สุดท้าย | **PASSED** `pnpm check` 107/107 ไม่มี skip, `pnpm build` dry-run, `pnpm test:e2e` 48/48 ทั้ง desktop และ mobile, `git diff --check` ผ่าน |
+| D1 และ smoke | **PASSED** ติดตั้งและรันซ้ำ 6 migrations, foreign_key_check ว่าง, SQLite integrity_check ผ่าน, smoke 4 จุดบน loopback และ upgrade/recovery ผ่านในชุดเต็ม |
+| Release guards | **PASSED** 6/6 ในสำเนาผู้ตรวจ พร้อมตรวจ workflow และเส้นทางที่ได้รับผลกระทบ |
+| Review | **PASSED** code-reviewer ไม่พบ P0–P3 ค้าง และ test-verifier เทียบ source, hash, ผลรันและภาพบน candidate เดียวกัน การรัน tsx โดยตรงของ verifier ถูก sandbox จำกัด IPC จึงตรวจหลักฐานจากการรันของ Main บนสำเนาแยกที่ hash ตรงกัน |
+| อุปกรณ์จริงและ Phase C Hosted CI | **NOT RUN** ใช้ Chrome, D1 และ Telegram จำลอง ภาพและเทสต์จำลอง visual viewport พร้อม safe area, focus trap, focus restore และการเลื่อน แต่ยังไม่มีผลคีย์บอร์ดจริงใน Telegram |
+
+- ก่อนแก้ พบว่าค้นหาไม่สำเร็จแต่ยังแสดงรายการจากคำค้นก่อนหน้า ทดสอบให้ล้มบน baseline แล้วผ่านเมื่อแยกผลตามคำค้นและให้ลองใหม่โดยคงตัวกรอง
+- รอบแรกแก้ P1 ให้ Undo ผูกกับ version ของการย้ายครั้งนั้น แม้ PATCH ตอบแถวใหม่กว่าที่เขียน และแก้ P2 เรื่องเปิดแก้ขณะ refresh, undo ค้างหลังกู้เอง, คำอธิบายค้นหา, session 503 และ logout ทดสอบก่อนแก้พบสี่กรณีล้มตามสาเหตุ เพิ่มการยืนยันตำแหน่งเลื่อน/หน้ารายการหลังปิด sheet, ขอบเขตของช่องโฟกัสเมื่อจำลอง viewport เตี้ย และผลลบของตัวกรองโปรดบน D1
+- รอบสองแก้ test fixture ให้เข้ากับ ES2023 และยืนยันว่าหน้า 2 ยังมีรายการที่ควรแสดง ส่วนกรณีกรองโปรดต้องตัดรายการที่ไม่โปรดออก
+
+### Git
+
+- Snapshot ที่ stage สำหรับ commit โค้ดผ่าน build dry-run และ E2E ที่เกี่ยวข้อง 22/22
+- โค้ดและ regression tests อยู่ใน `2ef1562d8fc5d8582e5a4b7a6f6aa541e350503d` คู่มือและบันทึกตรวจรับอยู่ใน commit ถัดมา
+- สถานะ READY FOR HUMAN REVIEW หลังตรวจสำเนาจาก HEAD สุดท้าย ผลจริงและ SHA สุดท้ายอยู่ในรายงานส่งมอบ
+- อนุมัติรอบนี้ครอบคลุม local commits เท่านั้น จึงยังไม่มี Phase C PR URL, hosted CI หรือ merge SHA การเริ่ม Phase D ใช้การอนุมัติแยกตาม [Git workflow](guidelines/git-workflow.md)
+
 ## Phase B · Telegram Bot Redesign
 
 สาขา `feat/v2-phase-b` เริ่มจาก develop และ merge SHA `d515861cdf020725dd65bce64da2bd2bdfd6613c` ตรงกับ GitHub ตอนเริ่มงาน [PR #1](https://github.com/aumnitipath/mindcache/pull/1) รวม Phase 0+A แล้ว [CI ก่อน merge](https://github.com/aumnitipath/mindcache/actions/runs/52745717556) และ [CI บน develop](https://github.com/aumnitipath/mindcache/actions/runs/52745764374) ผ่าน งาน Phase B นี้ได้รับอนุมัติสำหรับสาขาและ commits ในเครื่อง
@@ -58,7 +105,7 @@ Main และผู้ตรวจอิสระใช้ SHA ฐานเด�
 
 ### Findings ที่แก้แล้ว
 
-- **P1 A3** [ตัวแก้ไข](../web/features/bookmarks/EditDialog.tsx) เทียบชื่อและโน้ตตามรูปแบบบรรทัดของช่องกรอก [หน้าคลัง](../web/app/LibraryShell.tsx) รักษาหมวดเดิมเมื่อเมนูไม่ครบหรือโหลดช้า ตรวจ PATCH เฉพาะฟิลด์ที่เปลี่ยนและย้ายหมวดโดยตั้งใจ ทดสอบเพิ่มในสำเนาแยกเมื่อหมวด 3 เลื่อนจากตัวเลือกแรกไปท้ายรายการระหว่าง refresh ผ่านทั้งสอง viewport
+- **P1 A3** [ตัวแก้ไขใน Phase A](https://github.com/aumnitipath/mindcache/blob/9fd2ca81a647037dc092cef8f170f2e3284f28ff/web/features/bookmarks/EditDialog.tsx) เทียบชื่อและโน้ตตามรูปแบบบรรทัดของช่องกรอก [หน้าคลัง](../web/app/LibraryShell.tsx) รักษาหมวดเดิมเมื่อเมนูไม่ครบหรือโหลดช้า ตรวจ PATCH เฉพาะฟิลด์ที่เปลี่ยนและย้ายหมวดโดยตั้งใจ ทดสอบเพิ่มในสำเนาแยกเมื่อหมวด 3 เลื่อนจากตัวเลือกแรกไปท้ายรายการระหว่าง refresh ผ่านทั้งสอง viewport
 - **P2 A1** [ตั้งค่า](../web/features/settings/Settings.tsx) ใช้เพดานเดียวกันทั้งนำเข้าและส่งออก ไฟล์ JSON รวม manifest ขนาด 16,000,000 ไบต์ดาวน์โหลดได้ เกินหนึ่งไบต์แจ้งให้ใช้ /export ใน Telegram ทดสอบ UTF-8 ด้วย manifest จำลอง รวม A3 และ A1 พบอาการเดิม 8/8 ก่อนแก้ ผ่าน 8/8 หลังแก้
 - **P2 A2** [แถบคำสั่ง](../web/features/bookmarks/BulkBar.tsx) ให้กู้คืนทั้งชุดในถังขยะ ซ่อนย้ายและอ่านแล้วที่ API ปฏิเสธ ก่อนแก้ล้ม 2/2 หลังระบุปุ่มกู้คืนเฉพาะแถบและแก้ UI ผ่าน 2/2 [ทดสอบ API](../tests/integrity.test.ts) ยืนยัน 409 และข้อมูลเดิมครบเมื่อเลือกเฉพาะรายการลบหรือปะปนกับรายการปกติ
 - **ข้อจำกัด** ก่อนดาวน์โหลดยังรวมข้อมูลในหน่วยความจำ ไม่ได้จำลองกู้คืนคลังจริงขนาด 16 MB การส่งออกหลายส่วนผ่านบอตอาจนานหลายวันหากอาศัย cron อย่างเดียว และต้องเริ่มใหม่เมื่อข้อมูลเปลี่ยน การแก้ช่องแท็กเองยังใช้ช่องว่างแยกคำ
