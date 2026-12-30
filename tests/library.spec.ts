@@ -365,6 +365,9 @@ async function fixture(
 test("library layout, theme, search, keyboard, bulk actions, drag and session", async ({
 	page,
 }, info) => {
+	await page.addInitScript(() =>
+		localStorage.setItem("mindcache-appearance", "telegram"),
+	);
 	const { startup, unexpected, patches, opens, bulk, state } =
 		await fixture(page);
 	const startupRequests = [...startup].sort();
@@ -823,6 +826,9 @@ test("C1 · layout and sheet at Thai content widths in both themes", async ({
 			baseURL: "https://test.example",
 		});
 		try {
+			await page.addInitScript(() =>
+				localStorage.setItem("mindcache-appearance", "telegram"),
+			);
 			const title = "คู่มือจัดการประสิทธิภาพสำหรับทีมพัฒนาที่เก็บไว้อ่านซ้ำ ".repeat(3).trim();
 			const { unexpected, opens, patches } = await fixture(page, 11, {
 				title,
@@ -864,7 +870,13 @@ test("C1 · layout and sheet at Thai content widths in both themes", async ({
 						}),
 					)
 					.toBe(true);
-				for (const control of [favorite, open, card.getByRole("checkbox")]) {
+				const filters = page.getByRole("group", { name: "ตัวกรอง" });
+				for (const control of [
+					favorite,
+					open,
+					card.getByRole("checkbox"),
+					...(await filters.getByRole("button").all()),
+				]) {
 					const bounds = await control.boundingBox();
 					expect(bounds?.width).toBeGreaterThanOrEqual(44);
 					expect(bounds?.height).toBeGreaterThanOrEqual(44);
@@ -985,7 +997,7 @@ test("C1 · conflict keeps the draft and a trash move can be undone on version",
 	expect(unexpected).toEqual([]);
 });
 
-test("C1 · saved layout is the only client preference and secondary pages load on demand", async ({
+test("C1 · only layout is stored before a theme is chosen and secondary pages load on demand", async ({
 	page,
 }, info) => {
 	const { startup, unexpected } = await fixture(page);
@@ -1181,4 +1193,77 @@ test("C1 · closing details preserves the library scroll and cursor page", async
 	await expect(older).toBeFocused();
 	await expect(page.getByText("หน้า 2", { exact: true })).toBeVisible();
 	await expect(page.locator("article")).toHaveCount(1);
+});
+
+test("appearance defaults to dark and keeps the owner's choice after reload", async ({
+	page,
+}, info) => {
+	const { unexpected } = await fixture(page);
+	const theme = page.locator("html");
+	await expect(theme).toHaveAttribute("data-theme", "dark");
+	await expect(theme).toHaveCSS("color-scheme", "dark");
+	await page.evaluate(() => window.dispatchEvent(new Event("messagetheme")));
+	await expect(theme).toHaveAttribute("data-theme", "dark");
+	const settings = page
+		.getByRole("button", { name: "ตั้งค่า", exact: true })
+		.first();
+	await settings.click();
+	const appearance = page.getByRole("group", { name: "ธีมหน้าจอ" });
+	await expect(appearance).toBeVisible();
+	for (const button of await appearance.getByRole("button").all()) {
+		const bounds = await button.boundingBox();
+		expect(bounds?.width).toBeGreaterThanOrEqual(44);
+		expect(bounds?.height).toBeGreaterThanOrEqual(44);
+	}
+	await page.screenshot({ path: info.outputPath("appearance-dark.png") });
+	await expect(
+		appearance.getByRole("button", { name: "มืด", exact: true }),
+	).toHaveAttribute("aria-pressed", "true");
+	await appearance.getByRole("button", { name: "สว่าง", exact: true }).click();
+	await expect(theme).toHaveAttribute("data-theme", "light");
+	await expect(theme).toHaveCSS("color-scheme", "light");
+	await page.evaluate(() => window.dispatchEvent(new Event("messagetheme")));
+	await expect(theme).toHaveAttribute("data-theme", "light");
+	await page.reload();
+	await expect(theme).toHaveAttribute("data-theme", "light");
+	await settings.click();
+	await appearance
+		.getByRole("button", { name: "ตาม Telegram", exact: true })
+		.click();
+	await expect(theme).toHaveAttribute("data-theme", "light");
+	await page.evaluate(() => window.dispatchEvent(new Event("messagetheme")));
+	await expect(theme).toHaveAttribute("data-theme", "dark");
+	await appearance.getByRole("button", { name: "มืด", exact: true }).click();
+	const library = info.project.name === "mobile" ? "คลัง" : "คลังทั้งหมด";
+	await page.getByRole("button", { name: library, exact: true }).click();
+	await expect(page.getByRole("heading", { name: "คลังทั้งหมด" })).toBeVisible();
+	await expect(theme).toHaveAttribute("data-theme", "dark");
+	const storedAppearance = await page.evaluate(() =>
+		localStorage.getItem("mindcache-appearance"),
+	);
+	expect(storedAppearance).toBe("dark");
+	expect(unexpected).toEqual([]);
+});
+
+test("theme selection works for the current session if WebView blocks storage", async ({
+	page,
+}) => {
+	await page.addInitScript(() => {
+		Object.defineProperty(window, "localStorage", {
+			get() {
+				throw new DOMException("Storage blocked", "SecurityError");
+			},
+		});
+	});
+	await fixture(page);
+	await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+	const settings = page
+		.getByRole("button", { name: "ตั้งค่า", exact: true })
+		.first();
+	await settings.click();
+	await page.getByRole("button", { name: "สว่าง", exact: true }).click();
+	await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+	await page.reload();
+	await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+	await expect(page.locator("article")).toHaveCount(10);
 });

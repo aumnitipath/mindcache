@@ -21,14 +21,45 @@ declare global {
 }
 export const tg = window.Telegram?.WebApp;
 
+export type Appearance = "dark" | "light" | "telegram";
+const appearanceKey = "mindcache-appearance";
+
+export function getAppearance(): Appearance {
+	return appearance;
+}
+
+function storedAppearance(): Appearance {
+	try {
+		const value = localStorage.getItem(appearanceKey);
+		if (value === "light" || value === "telegram") return value;
+	} catch {
+		// The WebView may block storage; dark remains usable.
+	}
+	return "dark";
+}
+
+let appearance = storedAppearance();
+
+export function applyAppearance() {
+	const theme = appearance === "telegram" ? tg?.colorScheme : appearance;
+	document.documentElement.dataset.theme = theme === "light" ? "light" : "dark";
+}
+
+export function setAppearance(choice: Appearance) {
+	appearance = choice;
+	try {
+		localStorage.setItem(appearanceKey, choice);
+	} catch {
+		// Apply the appearance for this session when storage is unavailable.
+	}
+	applyAppearance();
+}
+
 export function prepareTelegram(app: NonNullable<typeof tg>) {
 	app.ready();
 	app.expand();
-	const theme = () => {
-		document.documentElement.dataset.theme = app.colorScheme;
-	};
-	theme();
-	app.onEvent?.("themeChanged", theme);
+	applyAppearance();
+	app.onEvent?.("themeChanged", applyAppearance);
 }
 
 export function showTelegramBackButton(callback: () => void) {

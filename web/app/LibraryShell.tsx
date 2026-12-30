@@ -181,45 +181,49 @@ export function LibraryShell() {
 				{navigation}
 			</aside>
 			<main ref={content}>
-				<header className="workspace-header">
-					<div className="mobile mobile-brand">
-						<Brand />
+				<div className="mobile mobile-brand">
+					<Brand />
+				</div>
+				<header
+					className={
+						secondary ? "workspace-header" : "workspace-header library-header"
+					}
+				>
+					<div className="workspace-heading">
+						<h1>{title}</h1>
+						<button
+							type="button"
+							className="primary desktop desktop-add"
+							aria-haspopup="dialog"
+							onClick={openAdd}
+						>
+							<Plus aria-hidden="true" />
+							เพิ่มลิงก์
+						</button>
 					</div>
 					{!secondary && (
-						<SearchBar
-							search={search}
-							query={query}
-							onQuery={(value) => {
-								setQuery(value);
-								resetPage();
-								scrollTop();
-							}}
-							onRefresh={retry}
-						/>
+						<>
+							<SearchBar
+								search={search}
+								query={query}
+								onQuery={(value) => {
+									setQuery(value);
+									resetPage();
+									scrollTop();
+								}}
+								onRefresh={retry}
+							/>
+							<ViewFilters
+								view={view}
+								onView={(next) => go(next, true)}
+								onFolders={() => setSheet("navigation")}
+							/>
+						</>
 					)}
-					<button
-						type="button"
-						className="primary desktop desktop-add"
-						aria-haspopup="dialog"
-						onClick={openAdd}
-					>
-						<Plus aria-hidden="true" />
-						เพิ่มลิงก์
-					</button>
 				</header>
 				{!secondary && (
-					<ViewFilters
-						view={view}
-						onView={(next) => go(next, true)}
-						onFolders={() => setSheet("navigation")}
-					/>
-				)}
-				<div className="title library-title">
-					<div>
-						<h1>{title}</h1>
-						{view === "library" && !query.trim() && <small>ล่าสุด</small>}
-					</div>
-					{!secondary && (
+					<div className="library-toolbar">
+						<h2>{query.trim() ? "ผลการค้นหา" : "ล่าสุด"}</h2>
 						<fieldset className="switch" aria-label="รูปแบบรายการ">
 							<button
 								type="button"
@@ -240,8 +244,8 @@ export function LibraryShell() {
 								<LayoutGrid aria-hidden="true" />
 							</button>
 						</fieldset>
-					)}
-				</div>
+					</div>
+				)}
 				{!sheet && error && (
 					<p role="alert" className="feedback">
 						{error}
