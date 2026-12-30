@@ -1,6 +1,6 @@
 import { suggestionGuard } from "../ai/guard";
 import { activeShortcut, type Env, hash, owner, sql } from "../../database/db";
-import { str, valid, positive } from "../../../shared/validation";
+import { Invalid, str, valid, positive } from "../../../shared/validation";
 import { rule, type parse } from "../../url";
 import { url } from "../../../shared/url";
 import {
@@ -45,32 +45,44 @@ async function storageKey(i: Item) {
 	const key = itemKey(i);
 	return i.original_url ? key : "text:" + (await hash(key));
 }
-async function insert(
-	e: Env,
-	items: Item[],
-	{
-		update,
-		feedFolder,
-		lease,
-		pendingEdit,
-		shortcut,
-	}: {
-		update?: number;
-		feedFolder?: number;
-		lease?: string;
-		pendingEdit?: PendingEdit;
-		shortcut?: string;
-	},
-) {
+type Entry =
+	| {
+			kind: "telegram";
+			update: number;
+			lease?: string;
+			pendingEdit?: PendingEdit;
+	  }
+	| { kind: "shortcut"; digest: string }
+	| { kind: "capture"; digest: string; folderId?: number }
+	| { kind: "import"; feedFolder?: number };
+
+async function insert(e: Env, items: Item[], entry: Entry) {
 	const nonce = crypto.randomUUID(),
 		o = owner(e);
 	const batch: D1PreparedStatement[] = [];
-	// Recheck the credential in the write transaction after streaming the request.
-	const gate = shortcut
-		? `EXISTS(SELECT 1 FROM shortcut_tokens WHERE ${activeShortcut})`
-		: "1";
-	const gateArgs = shortcut ? [shortcut, o, Date.now()] : [];
-	if (shortcut) batch.push(sql(e, `SELECT 1 WHERE ${gate}`, ...gateArgs));
+	const { update, lease, pendingEdit } = entry.kind === "telegram" ? entry : {};
+	const capture = entry.kind === "capture";
+	const folderId = capture ? entry.folderId : undefined;
+	const metadata =
+		entry.kind === "telegram" ||
+		(entry.kind !== "import" &&
+			e.LOCAL_ONLY !== "true" &&
+			e.FETCH_ALLOWLIST?.trim());
+	// Recheck credentials after streaming the request, inside the transaction.
+	let writeGate = "1";
+	const writeArgs: (number | string)[] = [];
+	if (entry.kind === "shortcut" || capture) {
+		writeGate = capture
+			? "EXISTS(SELECT 1 FROM sessions WHERE bearer=? AND owner_id=? AND expires>?)"
+			: `EXISTS(SELECT 1 FROM shortcut_tokens WHERE ${activeShortcut})`;
+		writeArgs.push(entry.digest, o, Date.now());
+		batch.push(sql(e, `SELECT 1 WHERE ${writeGate}`, ...writeArgs));
+	}
+	if (folderId !== undefined) {
+		writeGate += " AND EXISTS(SELECT 1 FROM folders WHERE owner_id=? AND id=?)";
+		writeArgs.push(o, folderId);
+		batch.push(sql(e, `SELECT 1 WHERE ${writeGate}`, ...writeArgs));
+	}
 	if (update !== undefined)
 		batch.push(
 			sql(
@@ -99,13 +111,29 @@ AND EXISTS(SELECT 1 FROM processed_updates WHERE update_id=? AND nonce=?)`,
 	const indices: { write: number; read: number }[] = [];
 	const paths = new Map<string, number>();
 	for (const item of items) {
-		const i = normalize(item),
-			key = await storageKey(i),
+		let i: Item;
+		try {
+			i = normalize(item);
+		} catch (err) {
+			// URL parsing and percent decoding can also throw non-Invalid errors.
+			if (capture) throw new Invalid();
+			throw err;
+		}
+		const key = await storageKey(i),
 			path = JSON.stringify(i.path);
+		let gate = writeGate;
+		const gateArgs = [...writeArgs];
 		let folderSql = "?";
 		let folderArgs: (string | number)[];
-		if (shortcut) {
-			// Rule-based captures always use a top-level folder.
+		if (folderId !== undefined) {
+			folderArgs = [folderId];
+		} else if (entry.kind === "shortcut" || capture) {
+			// A duplicate must not create an unused Inbox.
+			if (capture) {
+				gate +=
+					" AND NOT EXISTS(SELECT 1 FROM bookmarks WHERE owner_id=? AND canonical_url=?)";
+				gateArgs.push(o, key);
+			}
 			valid(i.path.length === 1);
 			folderArgs = [o, i.path[0]];
 			if (!paths.has(path)) {
@@ -122,6 +150,7 @@ AND EXISTS(SELECT 1 FROM processed_updates WHERE update_id=? AND nonce=?)`,
 			folderSql =
 				"(SELECT id FROM folders WHERE owner_id=? AND name=? AND parent_id IS NULL)";
 		} else {
+			const feedFolder = entry.kind === "import" ? entry.feedFolder : undefined;
 			const folder =
 				feedFolder ?? paths.get(path) ?? (await ensureFolder(e, i.path));
 			paths.set(path, folder);
@@ -132,8 +161,8 @@ AND EXISTS(SELECT 1 FROM processed_updates WHERE update_id=? AND nonce=?)`,
 		batch.push(
 			sql(
 				e,
-				`INSERT INTO bookmarks(owner_id,original_url,canonical_url,title,note,folder_id,favorite,is_read,created_at,deleted_at,summary,stamp,source)
-SELECT ?,?,?,?,?,${folderSql},?,?,?,?,?,?,? WHERE ${gate} AND (? IS NULL OR EXISTS(SELECT 1 FROM processed_updates WHERE update_id=? AND nonce=?))
+				`INSERT INTO bookmarks(owner_id,original_url,canonical_url,title,note,folder_id,favorite,is_read,created_at,deleted_at,summary,stamp,source${folderId ? ",folder_locked" : ""})
+SELECT ?,?,?,?,?,${folderSql},?,?,?,?,?,?,?${folderId ? ",1" : ""} WHERE ${gate} AND (? IS NULL OR EXISTS(SELECT 1 FROM processed_updates WHERE update_id=? AND nonce=?))
 ON CONFLICT(owner_id,canonical_url) DO NOTHING`,
 				o,
 				i.original_url,
@@ -147,7 +176,7 @@ ON CONFLICT(owner_id,canonical_url) DO NOTHING`,
 				i.deleted_at,
 				i.summary,
 				stamp,
-				update !== undefined || shortcut ? "rule" : "manual",
+				entry.kind === "import" ? "manual" : "rule",
 				...gateArgs,
 				update ?? null,
 				update ?? null,
@@ -166,11 +195,7 @@ ON CONFLICT(owner_id,canonical_url) DO NOTHING`,
 				),
 			);
 		if (i.tags.length) batch.push(...tagStatements(e, stamp, i.tags));
-		if (
-			(update !== undefined ||
-				(shortcut && e.LOCAL_ONLY !== "true" && e.FETCH_ALLOWLIST?.trim())) &&
-			i.original_url
-		)
+		if (metadata && i.original_url)
 			batch.push(
 				sql(
 					e,
@@ -187,7 +212,9 @@ ON CONFLICT(owner_id,canonical_url) DO NOTHING`,
 	}
 	if (!batch.length) return [];
 	const results = await e.DB.batch<Stored>(batch);
-	if (shortcut && !results[0].results.length) return [];
+	if ((entry.kind === "shortcut" || capture) && !results[0].results.length)
+		return [];
+	if (folderId !== undefined) valid(results[1].results.length);
 	if (update !== undefined && !results[0].meta.changes) return [];
 	return indices.map(({ write, read }) => ({
 		added: !!results[write].meta.changes,
@@ -219,7 +246,61 @@ export function save(
 	lease?: string,
 	pendingEdit?: PendingEdit,
 ) {
-	return insert(e, bookmarkItems(p), { update: id, lease, pendingEdit });
+	return insert(e, bookmarkItems(p), {
+		kind: "telegram",
+		update: id,
+		lease,
+		pendingEdit,
+	});
+}
+export async function captureBookmark(
+	e: Env,
+	input: Record<string, unknown>,
+	digest: string,
+) {
+	valid(
+		!Array.isArray(input) &&
+			Object.keys(input).every((key) =>
+				["url", "note", "tags", "folder_id"].includes(key),
+			),
+	);
+	const { url, note = "", tags = [], folder_id } = input;
+	valid(
+		typeof url === "string" && typeof note === "string" && Array.isArray(tags),
+	);
+	const clean = (v: unknown) =>
+		typeof v === "string" && !v.includes("\0") && !/[\uD800-\uDFFF]/u.test(v);
+	valid(clean(url) && clean(note) && tags.every(clean));
+	const folderId = folder_id === undefined ? undefined : positive(folder_id);
+	const [saved] = await insert(
+		e,
+		[
+			{
+				original_url: url,
+				title: "",
+				note,
+				tags,
+				path: ["Inbox"],
+				favorite: 0,
+				is_read: 0,
+				created_at: Date.now(),
+				deleted_at: null,
+				summary: null,
+			},
+		],
+		{ kind: "capture", digest, folderId },
+	);
+	if (!saved) return null;
+	const { id, version, deleted_at } = saved.row;
+	return {
+		status: saved.added
+			? "added"
+			: deleted_at === null
+				? "duplicate"
+				: "trashed",
+		id,
+		version,
+	};
 }
 export async function saveShortcut(
 	e: Env,
@@ -236,7 +317,7 @@ export async function saveShortcut(
 		const saved = await insert(
 			e,
 			bookmarkItems(p).map((i) => ({ ...i, ...capture })),
-			{ shortcut: digest },
+			{ kind: "shortcut", digest },
 		);
 		if (
 			!saved.length ||
@@ -265,7 +346,7 @@ export async function saveShortcut(
 				is_read: 0,
 			},
 		],
-		{ shortcut: digest },
+		{ kind: "shortcut", digest },
 	);
 }
 export async function merge(
@@ -277,8 +358,9 @@ export async function merge(
 	valid(Array.isArray(raw) && raw.length <= 10);
 	const items = raw.map(normalize);
 	if (commit)
-		return (await insert(e, items, { feedFolder })).filter((x) => x.added)
-			.length;
+		return (await insert(e, items, { kind: "import", feedFolder })).filter(
+			(x) => x.added,
+		).length;
 	const keys = [...new Set(await Promise.all(items.map(storageKey)))];
 	const found = await sql(
 		e,

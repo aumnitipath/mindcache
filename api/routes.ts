@@ -4,15 +4,15 @@ import { api } from "./middleware/session";
 export { api };
 import { aiReport } from "./modules/ai/ai";
 import { backup } from "./modules/bookmarks/backup";
-import { edit, merge } from "./modules/bookmarks/writes";
+import { captureBookmark, edit, merge } from "./modules/bookmarks/writes";
 import { folders, addFolder, reparent } from "./modules/folders/tree";
 import { get, list, listPage, stats, tags } from "./modules/bookmarks/queries";
 import { hash, owner, sql, all } from "./database/db";
 import { Invalid, positive, valid } from "../shared/validation";
 import { limited } from "./fetch";
-async function body(r: Request) {
+async function body(r: Request, decoder?: TextDecoder) {
 	try {
-		const input = JSON.parse(await limited(r.body, 131072));
+		const input = JSON.parse(await limited(r.body, 131072, decoder));
 		valid(input && typeof input === "object");
 		return input;
 	} catch {
@@ -44,6 +44,15 @@ api.get("/bookmarks", async (c) => {
 	return c.json(
 		await list(c.env, { ...filters, page: positive(Number(page ?? 1)) }),
 	);
+});
+api.post("/bookmarks", async (c) => {
+	const result = await captureBookmark(
+		c.env,
+		await body(c.req.raw, new TextDecoder("utf-8", { fatal: true })),
+		c.get("digest"),
+	);
+	if (!result) return c.body(null, 401);
+	return c.json(result, result.status === "added" ? 201 : 200);
 });
 api.post("/bookmarks/bulk", async (c) => {
 	const { items, patch } = await body(c.req.raw);

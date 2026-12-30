@@ -79,7 +79,7 @@ export function normalize(i: Item) {
 		...i,
 		title:
 			str(i.title, 250) ||
-			(i.original_url ? url(i.original_url).hostname : "ข้อความ"),
+			(i.original_url ? url(i.original_url).hostname.slice(0, 250) : "ข้อความ"),
 		note: str(i.note, 1500),
 		summary: str(i.summary ?? "", 250),
 		tags: cleanTags(i.tags),

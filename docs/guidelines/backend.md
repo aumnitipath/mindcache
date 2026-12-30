@@ -13,6 +13,7 @@
 | POST /api/session | body เป็น initData ไม่เกิน 8192 bytes ส่งกลับ `{token}` พร้อม cookie |
 | GET /api/bookmarks?page=1 | array ตาม filter ปกติไม่เกิน 10 รายการ |
 | GET /api/bookmarks?paged=1 | `{items,nextCursor,hasMore}` ส่ง cursor ที่ได้กลับมาพร้อมตัวกรองเดิม |
+| POST /api/bookmarks | Quick Capture รับ `{url,note?,tags?,folder_id?}` คืน `{status,id,version}` ใช้ 201 เมื่อเพิ่ม และ 200 เมื่อซ้ำหรืออยู่ในถังขยะ |
 | POST /api/bookmarks/bulk | `{items:[{id,version}],patch}` จำนวน 1–10 id ไม่ซ้ำ ระบุ folder_id, is_read หรือ deleted_at อย่างใดอย่างหนึ่ง สำเร็จคืน `{updated}` เมื่อขัดแย้งคืน 409 ทั้งชุด |
 | GET /api/export?part=1 | ส่งต่อด้วย run และ part ที่ได้จาก next ตรวจ checksum ทุกส่วน รับ manifest เมื่อครบเท่านั้น ชุดไม่สมบูรณ์คืน 409 ให้เริ่มใหม่ ส่วน after เดิมมีไว้สำหรับ client เก่า ไม่รับรองความต่อเนื่องข้ามคำขอ |
 | GET หรือ PATCH /api/settings | คงข้อความ ai และเพิ่ม aiState จากการตรวจสิทธิ์เดียวกัน PATCH รองรับการปิด |
@@ -25,6 +26,15 @@ middleware ใช้ 401 เมื่อสิทธิ์ใช้ไม่ไ�
 ## ข้อกำหนด
 
 จำกัด JSON ผ่าน body เดิมที่ 131072 bytes แล้วตรวจแต่ละ field ฝั่ง server กรอง owner จาก config ใช้ [edit และ insert](../../api/modules/bookmarks/writes.ts) กับ SQL bind และตรวจ version ขณะเขียน ตรวจผลเมื่อไม่มีแถวเปลี่ยน ใช้ update_id สำหรับ Telegram และกฎ canonical ของเจ้าของสำหรับรายการซ้ำ
+
+### Quick Capture จาก Mini App
+
+ส่ง JSON แบบ UTF-8 ที่ถูกต้องผ่าน session และ Origin เดิม เช่น `{"url":"https://example.org/read","note":"อ่านคืนนี้","tags":["ไทย"],"folder_id":7}` โดยหมวด 7 ต้องอยู่ในคลังของเจ้าของ ใช้ URL แบบ HTTP(S) สูงสุด 2,048 หน่วย UTF-16 โน้ตสูงสุด 1,500 หน่วย แท็กไม่เกิน 20 ค่า ค่าละไม่เกิน 40 หน่วย ตัดช่องว่างหัวท้ายของโน้ตและแท็ก ตัดแท็กว่างและซ้ำ ปฏิเสธฟิลด์อื่น รวมถึง title, owner_id และ update_id คำขอผิดรูป เกินขนาด หรือระบุหมวดที่ใช้ไม่ได้คืน 409
+
+- [captureBookmark](../../api/modules/bookmarks/writes.ts) ตรวจ session ซ้ำใน batch หลังรับ body หากสิทธิ์หมดคืน 401 ตรวจหมวดก่อนเขียนแม้ URL ซ้ำ ใช้ canonical และ UNIQUE ตามเจ้าของร่วมกับบอตและ import
+- `201 {"status":"added","id":1,"version":1}` เริ่มด้วยชื่อโดเมนไม่เกิน 250 หน่วยโดยเก็บ URL เต็มและ source แบบ rule ถ้าไม่ระบุหมวดให้เริ่มใน Inbox หมวดที่ระบุเองจะล็อกไว้ งาน metadata ตรวจล็อกและถังขยะใน batch ก่อนสร้างหรือเปลี่ยนหมวด คิว metadata เกิดเฉพาะแถวใหม่เมื่อมี FETCH_ALLOWLIST และไม่ได้เปิด LOCAL_ONLY ไม่มีการเรียกเว็บระหว่างบันทึก
+- `200` พร้อม status เท่ากับ `duplicate` หรือ `trashed` คืน id และ version ปัจจุบัน ไม่คืนเนื้อหา ไม่แก้แถวเดิม ไม่กู้คืนหรือสร้างงานซ้ำ การสร้าง Inbox, บุ๊กมาร์ก, แท็กและงานคิวอยู่ใน batch เดียวกัน ไม่มี import preview หรือการจอง update_id
+- สำหรับ iPhone ใช้การแชร์เข้า Telegram หรือ [Shortcut ที่มีอยู่](../shortcut-api.md) สิทธิ์บันทึกของ Shortcut ใช้แทน session นี้ไม่ได้ ดู [กรณีทดสอบ](../../tests/capture.test.ts)
 
 ## ข้อเสนอแนะ
 
