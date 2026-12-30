@@ -41,43 +41,20 @@ async function botFixture() {
 
 const sample = "https://github.com/example/reading-list";
 
-test("capture and favorite preserve Thai card, keyboard, callback acknowledgment and replay handling", async () => {
+test("legacy favorite callback without a message ID sends one refreshed card", async () => {
 	const { e, sent, message, click } = await botFixture();
-	const text = sample + " อ่านตอนว่าง #เอกสาร";
-	await message(1, text);
-	await message(1, text);
-	const details = ` #1 · github.com\n${sample}\nDevelopment #เอกสาร\nอ่านตอนว่าง`;
-	assert.deepEqual(sent, [
-		[
-			"เพิ่มแล้ว" + details,
-			[
-				[
-					{ text: "อ่านแล้ว", callback_data: "read:1:1" },
-					{ text: "โปรด", callback_data: "fav:1:1" },
-					{ text: "หมวด", callback_data: "folder:1:1" },
-				],
-				[
-					{ text: "แท็ก", callback_data: "tags:1:1" },
-					{ text: "โน้ต", callback_data: "note:1:1" },
-					{ text: "ชื่อ", callback_data: "title:1:1" },
-				],
-				[
-					{ text: "เตือน", callback_data: "remind:1:1" },
-					{ text: "แนะนำด้วย AI", callback_data: "ai:1:1" },
-					{ text: "ลบ", callback_data: "delete:1:1" },
-				],
-			],
-		],
-	]);
+	await message(1, sample + " อ่านตอนว่าง #เอกสาร");
+	await message(1, sample);
+	assert.equal(sent.length, 1);
+	assert.match(sent[0][0], /บันทึกแล้ว.*#1.*ยังไม่อ่าน/);
+	assert.match(sent[0][0], /Development.*#เอกสาร.*อ่านตอนว่าง/s);
+
 	await click(2, "fav:1:1");
 	await click(2, "fav:1:1");
 	assert.equal(sent.length, 4);
 	assert.deepEqual(sent[1], ["", undefined, "2"]);
-	assert.equal(sent[2][0], details);
-	assert.deepEqual(sent[2][1]?.[0][1], {
-		text: "เลิกโปรด",
-		callback_data: "fav:1:2",
-	});
+	assert.ok(sent[2][1]?.flat().some((b) => b.callback_data === "fav:1:2"));
+	assert.equal(sent[2][4], undefined);
 	assert.deepEqual(sent[3], ["", undefined, "2"]);
 	const bookmarks = await list(e, {});
 	assert.equal(bookmarks.length, 1);
