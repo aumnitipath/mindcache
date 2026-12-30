@@ -1,5 +1,44 @@
 # MindCache V2 · บันทึกตรวจรับ
 
+## Phase B · Telegram Bot Redesign
+
+สาขา `feat/v2-phase-b` เริ่มจาก develop และ merge SHA `d515861cdf020725dd65bce64da2bd2bdfd6613c` ตรงกับ GitHub ตอนเริ่มงาน [PR #1](https://github.com/aumnitipath/mindcache/pull/1) รวม Phase 0+A แล้ว [CI ก่อน merge](https://github.com/aumnitipath/mindcache/actions/runs/52745717556) และ [CI บน develop](https://github.com/aumnitipath/mindcache/actions/runs/52745764374) ผ่าน งาน Phase B นี้ได้รับอนุมัติสำหรับสาขาและ commits ในเครื่อง
+
+- [การ์ดและเมนู](guidelines/telegram.md) แสดงชื่อและสถานะย่อพร้อมสี่ปุ่มสำหรับลิงก์ และสามปุ่มสำหรับข้อความล้วน เพิ่มเติมและย้อนกลับเปลี่ยนเฉพาะปุ่ม โปรดและอ่านแล้วแก้ข้อความเดิม การย้ายลงถังขยะและลบถาวรมีขั้นยืนยันแยก
+- ปุ่มรุ่นเดิมยังรับได้ด้วย owner และ version guards เดิม การแก้ข้อความที่ล้มแบบชัดเจนตามที่รองรับส่งการ์ดใหม่ได้ครั้งเดียว Timeout และ 429 ไม่มีการ retry ส่งหรือเขียนซ้ำ สถานะล่าสุดเรียกกลับได้จากปุ่มเดิมหรือ /list
+- เปลี่ยนเฉพาะ Telegram handler, ตัวแสดงการ์ด, transport, ชนิดข้อความ และ [ชุดทดสอบ](../tests/bot-redesign.test.ts) จึงย้อนกลับที่โค้ดได้โดยไม่ต้องแก้ฐาน ไม่มี migration ใหม่ สิทธิ์และ API สำหรับ Mini App กับ Shortcut ใช้สัญญาเดิม
+
+### หลักฐานและ Quality Gates
+
+Main และผู้ตรวจอิสระใช้ SHA ฐานเดียวกัน Manifest สุดท้ายครอบคลุม 141 ไฟล์รวม test ใหม่ มี SHA-256 `73d43a87614be588b7dcf1e27103c62b6c3612129e70943b3a43b0f645412c63` ก่อนเพิ่มบันทึกส่วนนี้ Core commit `1d9e370841ee4dce2e84207619982bca437b09fe` ตรงกับ manifest ของผู้ตรวจ เช็ก SHA สุดท้ายของทั้งสาขาในรายงานส่งมอบ
+
+| รายการตรวจในสำเนาแยก | ผล |
+| --- | --- |
+| Baseline develop | **PASSED** `pnpm check` 92/92, E2E 28/28 และ build dry-run รวม Worker gzip 85.28 KiB |
+| Regression B1 | **PASSED** 15/15 บน candidate สุดท้าย ชุดแรก RED 11/11 ก่อนแก้ ตรวจปุ่มเก่า, consent, text-only, trash, ลบจริง, UTF-8, ชื่อไทย, URL และการตอบช้าด้วย mock |
+| Full local checks | **PASSED** `pnpm check` 107/107 ไม่มี skip, `pnpm build` dry-run Worker gzip 86.53 KiB, `pnpm test:e2e` 28/28 ผ่าน desktop และ mobile, `git diff --check` ผ่าน ทุกคำสั่ง exit 0 |
+| D1 และ smoke | **PASSED** ติดตั้งและ apply ซ้ำ 6 migrations, foreign_key_check ว่าง, integrity_check ผ่านจาก SQLite แบบอ่านอย่างเดียวหลังปิด D1, upgrade/recovery ในชุดเต็ม และ smoke 4 จุดบน loopback ทุกคำสั่ง exit 0 |
+| Test verifier | **PASSED** ตรวจ candidate ตาม manifest และผลชุดเต็มจากสำเนากับพอร์ตแยก ตรงกับ Main รวม release guards 6/6 และตรวจภาพ Mini App จำลอง |
+| Code reviewer | **PASSED** ตรวจ owner, version, replay, กติกา fallback และผลข้างเคียงของ URL รอบสุดท้ายไม่พบ P0–P3 ค้าง |
+| Hosted CI Phase B และ Telegram บนอุปกรณ์จริง | **NOT RUN** งานรอบนี้ใช้ mock และสาขาในเครื่องเท่านั้น |
+
+รอบแรกแก้ P2 เรื่อง query จาก URL ไม่มี scheme และ AI สำหรับรายการข้อความล้วน เพิ่ม assertion ป้ายโปรด/อ่านแล้วตาม P3 รอบตรวจซ้ำแก้ fixture ที่ไม่ได้สร้างรายการจริง และเพิ่ม regression ให้คงชื่อ `Node.js/TypeScript` กับข้อความ `1.5/2` ยืนยัน RED ด้วย fixture ที่สร้างสำเร็จแล้วก่อนตรวจ GREEN ใน candidate สุดท้าย การทดสอบ `PRAGMA integrity_check` ตรงผ่าน Wrangler เจอ `SQLITE_AUTH` จึงแยก foreign-key check ผ่าน Wrangler และตรวจ integrity จากฐานจำลองที่ปิดแล้วด้วย SQLite
+
+### ผลวัดและประมาณการ
+
+วัด webhook จริงในเครื่องด้วย Miniflare และ Telegram mock ใส่แท็กสี่ตัว อุ่นเครื่องสามรอบแล้ววัด 20 รอบทั้ง baseline และ candidate ใช้ metadata ของ D1 นับแถว ระยะเวลาเป็น wall time ในเครื่อง ภาพการ์ดก่อนและหลังจาก payload เดียวกัน render ด้วย Playwright เก็บในไฟล์แนบในเครื่อง พร้อมตรวจ Mini App desktop และ mobile ทั้งธีมสว่างและมืด ภาพทั้งสี่ไฟล์ตรงกับ baseline ทุกไบต์
+
+| กรณี | Telegram calls ก่อน → หลัง | ข้อความใหม่ ก่อน → หลัง | แถว D1 อ่าน / เขียน ก่อน → หลัง | p50 ก่อน → หลัง |
+| --- | ---: | ---: | --- | ---: |
+| บันทึกลิงก์ | 1 → 1 | 1 → 1 | 69–75 / 33 → 69–75 / 33 | 83.9 → 82.3 ms |
+| โปรด | 2 → 2 | 1 → 0 | 35 / 6 → 35 / 6 | 58.9 → 56.0 ms |
+| อ่านแล้ว | 2 → 2 | 1 → 0 | 35 / 6 → 35 / 6 | 57.9 → 57.0 ms |
+| เพิ่มเติม | — → 2 | — → 0 | — → 12 / 2 | — → 38.9 ms |
+
+ประมาณการเพิ่มการแตะโปรดหรืออ่านแล้วรวม 20 ครั้ง และเปิดเมนู 10 ครั้งต่อวันในตัวอย่าง [Phase A ที่มี Cron 288 รอบ](evidence/v2/perf-a.md) คิดเพิ่ม 820 แถวอ่านและ 140 แถวเขียนเป็นราว 669,013 / 1,055 แถวต่อวัน ตัวอย่างนำเข้า 10,000 รายการยังเกินเพดานเขียนใน [D1 Free Tier](https://developers.cloudflare.com/d1/platform/pricing/) Phase B ใช้งาน D1 และ Telegram เดิม และการเปิดเมนูไม่เรียกผู้ให้บริการ AI
+
+ข้อจำกัดที่เหลือคือยังต้องตรวจการแก้การ์ดบน Telegram iPhone และ Desktop จริง การตอบกลับคนละ callback อาจสลับลำดับและทำให้เห็นปุ่ม version เก่าชั่วคราว ซึ่งแตะแล้ว refresh โดยไม่เขียนย้อน ค่าเวลาในตารางไม่ใช้สรุป CPU หรือโควตาบัญชีจริง
+
 ## สถานะ Phase 0 + A · ตรวจรับในเครื่อง
 
 เจ้าของอนุมัติ FIX APPROVED FINDINGS สำหรับ P1 และ P2 รวม regression tests และ atomic commits ในเครื่องเท่านั้น หยุดก่อน push, PR, merge, deploy และ Phase B
