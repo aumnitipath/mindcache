@@ -1,4 +1,5 @@
-import { type Env, type Job, owner, sql } from "../database/db";
+import { type Env, type Job, maxJobAttempts, owner, sql } from "../database/db";
+import { Invalid } from "../../shared/validation";
 import {
 	Delivery,
 	type SendBot,
@@ -10,7 +11,11 @@ import { enrich } from "./metadata";
 async function execute(e: Env, j: Job, send: SendBot) {
 	if (j.kind === "metadata") return enrich(e, JSON.parse(j.payload).id);
 	if (j.kind === "ai") return aiJob(e, j, send);
-	if (j.kind === "export" || j.kind === "document")
+	if (
+		j.kind === "export_notice" ||
+		j.kind === "export" ||
+		j.kind === "document"
+	)
 		return exportJob(e, j, send);
 }
 export async function drain(
@@ -23,7 +28,13 @@ export async function drain(
 		const worker = crypto.randomUUID();
 		const j = await sql(
 			e,
-			`UPDATE jobs SET worker=?,lease=?,attempts=attempts+1 WHERE job_key=(SELECT job_key FROM jobs WHERE owner_id=? AND state='pending' AND due<=? AND lease<=? ORDER BY due,rowid LIMIT 1) RETURNING *`,
+			`UPDATE jobs SET worker=?,lease=?,attempts=attempts+1 WHERE job_key=(
+SELECT j.job_key FROM jobs j WHERE j.owner_id=? AND j.state='pending' AND j.due<=? AND j.lease<=?
+AND (j.kind!='export' OR NOT EXISTS (
+ SELECT 1 FROM jobs d WHERE d.owner_id=j.owner_id AND d.state IN ('pending','sending')
+ AND d.job_key IN (SELECT value FROM json_each(j.payload,'$.waitFor'))
+))
+ORDER BY j.due,j.rowid LIMIT 1) RETURNING *`,
 			worker,
 			now + 120000,
 			owner(e),
@@ -38,10 +49,16 @@ export async function drain(
 		} catch (err) {
 			if (err instanceof Delivery && err.message.startsWith("retry:")) {
 				delay = Math.max(delay, Number(err.message.split(":")[1]) * 1000);
-				state = j.attempts < 3 ? "pending" : "failed";
+				state = j.attempts < maxJobAttempts ? "pending" : "failed";
 			} else if (err instanceof Delivery)
 				state = err.message === "unknown" ? "unknown" : "failed";
-			else state = j.attempts >= 3 || j.kind === "ai" ? "failed" : "pending";
+			else
+				state =
+					err instanceof Invalid ||
+					j.attempts >= maxJobAttempts ||
+					j.kind === "ai"
+						? "failed"
+						: "pending";
 		}
 		await sql(
 			e,

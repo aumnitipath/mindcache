@@ -71,6 +71,7 @@ export async function hash(data: string) {
 		(x) => x.toString(16).padStart(2, "0"),
 	).join("");
 }
+export const maxJobAttempts = 3;
 export type Job = {
 	worker: string;
 	job_key: string;

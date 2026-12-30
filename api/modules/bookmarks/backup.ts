@@ -1,10 +1,10 @@
 import type { Item } from "../../../shared/bookmarks";
 import type { Env } from "../../database/db";
 import { folders } from "../folders/tree";
-import { list } from "./queries";
-export async function backup(e: Env, after?: number) {
+import { listPage } from "./queries";
+export async function backup(e: Env, after?: number, upper?: number) {
 	const nodes = await folders(e),
-		rows = await list(e, { view: "all", after });
+		{ items: rows, hasMore } = await listPage(e, { view: "all", after, upper });
 	const items = rows.map((r) => {
 		const path: string[] = [];
 		let node = nodes.find((f) => f.id === r.folder_id);
@@ -46,7 +46,7 @@ export async function backup(e: Env, after?: number) {
 	return {
 		version: 1,
 		items,
-		next: rows.length === 10 ? rows.at(-1)?.id : null,
+		next: hasMore ? (rows.at(-1)?.id ?? null) : null,
 	};
 }
 export function csv(items: Item[]) {

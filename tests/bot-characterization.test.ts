@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { get, list } from "../api/modules/bookmarks/queries";
+import { save } from "../api/modules/bookmarks/writes";
 import { webhook } from "../api/integrations/telegram/bot";
 import { job, sql } from "../api/database/db";
 import { drain } from "../api/jobs/queue";
@@ -113,6 +114,16 @@ test("cancelling or expiring a pending note keeps the original bookmark", async 
 test("429 delays an export retry and an uncertain transport timeout never resends", async (t) => {
 	const e = await fixture();
 	const now = Date.parse("2027-01-01T08:00:00Z");
+	t.mock.method(Date, "now", () => now);
+	await save(e, 1, { urls: ["https://a.com"], tags: [], note: "", skipped: 0 });
+	await job(e, "export:1", "export", { part: 1 }, now).run();
+	await drain(e, async () => {}, now, 2);
+	const run = await sql(e, "SELECT run_id FROM export_runs").first<string>(
+		"run_id",
+	);
+	assert.ok(run);
+	const key = run + ":1.json";
+	const filename = "mindcache-" + run + "-1.json";
 	const files: string[] = [];
 	t.mock.method(
 		globalThis,
@@ -132,25 +143,23 @@ test("429 delays an export retry and an uncertain transport timeout never resend
 			throw new DOMException("fixture timeout", "TimeoutError");
 		},
 	);
-	const key = "fixture-document";
-	await job(e, key, "document", { part: 1, ext: "json" }, now).run();
 	const state = () =>
 		sql(
 			e,
 			"SELECT state, attempts, due FROM jobs WHERE job_key=?",
 			key,
 		).first();
-	await drain(e, undefined, now);
+	await drain(e, undefined, now, 1);
 	assert.deepEqual(await state(), {
 		state: "pending",
 		attempts: 1,
 		due: now + 300000,
 	});
-	await drain(e, undefined, now + 299999);
-	assert.deepEqual(files, ["mindcache-1.json"]);
-	await drain(e, undefined, now + 300000);
-	await drain(e, undefined, now + 3600000);
-	assert.deepEqual(files, ["mindcache-1.json", "mindcache-1.json"]);
+	await drain(e, async () => {}, now + 299999);
+	assert.deepEqual(files, [filename]);
+	await drain(e, undefined, now + 300000, 1);
+	await drain(e, async () => {}, now + 3600000);
+	assert.deepEqual(files, [filename, filename]);
 	const final = await state();
 	assert.equal(final?.state, "unknown");
 	assert.equal(final?.attempts, 2);

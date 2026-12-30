@@ -34,6 +34,7 @@ test("report invalid JSON items independently", () => {
 });
 test("independent export parts on unknown and 429", async () => {
 	const e = await fixture();
+	await save(e, 1, { urls: ["https://a.com"], tags: [], note: "", skipped: 0 });
 	await job(e, "export:1", "export", { part: 1 }).run();
 	const files: string[] = [];
 	const send = async (
@@ -42,18 +43,28 @@ test("independent export parts on unknown and 429", async () => {
 		_cb?: string,
 		file?: string,
 	) => {
-		files.push(file ?? "");
+		if (!file) {
+			assert.equal(_text, "ชุดสำรองไม่สมบูรณ์ กรุณาส่งออกใหม่");
+			return;
+		}
+		files.push(file);
 		if (files.length === 1) throw new Delivery("unknown");
 		if (files.length === 2) throw new Delivery("retry:60");
 	};
 	const now = Date.now();
 	await drain(e, send, now, 5);
 	await drain(e, send, now + 300000, 5);
+	const run = await sql(e, "SELECT run_id FROM export_runs").first("run_id");
+	assert.ok(run);
 	assert.deepEqual(files, [
-		"mindcache-1.json",
-		"mindcache-1.csv",
-		"mindcache-1.csv",
+		`mindcache-${run}-1.json`,
+		`mindcache-${run}-1.csv`,
+		`mindcache-${run}-1.csv`,
 	]);
+	assert.equal(
+		await sql(e, "SELECT status FROM export_runs").first("status"),
+		"unknown",
+	);
 });
 test("waiting occurrences do not starve other reminders", async () => {
 	const e = await fixture();

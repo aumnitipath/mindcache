@@ -165,6 +165,28 @@ test("direct browser, Telegram session, bot changes, pagination, import and relo
 			.click();
 		await expect(page.getByText("คู่มือ 0", { exact: true })).toBeVisible();
 		await page.getByRole("button", { name: "ตั้งค่า" }).first().click();
+		const download = page.waitForEvent("download");
+		await page.getByRole("button", { name: "ส่งออก JSON" }).click();
+		const exported = await download;
+		expect(exported.suggestedFilename()).toBe("mindcache.json");
+		const backup = JSON.parse(await readFile(await exported.path(), "utf8"));
+		expect(backup).toMatchObject({
+			version: 1,
+			manifest: { parts: 2, items: 12 },
+			items: expect.arrayContaining([
+				expect.objectContaining({
+					original_content: text,
+					capture_source: "ios_shortcut",
+				}),
+				expect.objectContaining({
+					title: "example.com",
+					original_url: "https://example.com/10",
+					note: "แก้จากแอป",
+					tags: ["อ่าน"],
+				}),
+			]),
+		});
+		expect(backup.items).toHaveLength(12);
 		await page.locator("input[type=file]").setInputFiles({
 			name: "bookmarks.html",
 			mimeType: "text/html",

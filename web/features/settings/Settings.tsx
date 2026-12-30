@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Item } from "../../../shared/bookmarks";
 import { api } from "../../services/client";
+import { exportData } from "./export";
 import type { readImport } from "./import";
 type Preview = ReturnType<typeof readImport> & { added: number };
 export function Settings({ changed }: { changed: () => void }) {
@@ -14,13 +15,16 @@ export function Settings({ changed }: { changed: () => void }) {
 			.then((v) => setStatus(v.ai))
 			.catch(() => setStatus("โหลดสถานะไม่ได้"));
 	}, []);
-	async function run(fn: () => Promise<void>) {
+	async function run(
+		fn: () => Promise<void>,
+		failure = "ดำเนินการไม่สำเร็จ ตรวจไฟล์และลองอีกครั้ง",
+	) {
 		setBusy(true);
 		setMessage("");
 		try {
 			await fn();
 		} catch {
-			setMessage("ดำเนินการไม่สำเร็จ ตรวจไฟล์และลองอีกครั้ง");
+			setMessage(failure);
 		} finally {
 			setBusy(false);
 		}
@@ -70,19 +74,11 @@ export function Settings({ changed }: { changed: () => void }) {
 		setPreview({ ...parsed, added });
 		setMessage("");
 	}
-	async function exportData() {
-		const items: Item[] = [];
-		let after: number | null = 0;
-		do {
-			const data: { items: Item[]; next: number | null } = await api(
-				"export?after=" + after,
-			);
-			items.push(...data.items);
-			after = data.next;
-		} while (after);
+	async function download() {
+		const data = await exportData();
 		const a = document.createElement("a");
 		a.href = URL.createObjectURL(
-			new Blob([JSON.stringify({ version: 1, items })], {
+			new Blob([JSON.stringify(data)], {
 				type: "application/json",
 			}),
 		);
@@ -138,7 +134,11 @@ export function Settings({ changed }: { changed: () => void }) {
 					</>
 				)}
 				<p role="status">{message}</p>
-				<button type="button" disabled={busy} onClick={() => run(exportData)}>
+				<button
+					type="button"
+					disabled={busy}
+					onClick={() => run(download, "ชุดสำรองไม่สมบูรณ์ กรุณาส่งออกใหม่")}
+				>
 					ส่งออก JSON
 				</button>
 			</div>

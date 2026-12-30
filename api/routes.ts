@@ -1,10 +1,11 @@
+import { exportPage } from "./modules/bookmarks/export";
 import { api } from "./middleware/session";
 export { api };
 import { aiCommand } from "./modules/ai/ai";
 import { backup } from "./modules/bookmarks/backup";
 import { edit, merge } from "./modules/bookmarks/writes";
 import { folders, addFolder, reparent } from "./modules/folders/tree";
-import { get, list, stats, tags } from "./modules/bookmarks/queries";
+import { get, list, listPage, stats, tags } from "./modules/bookmarks/queries";
 import { hash, owner, sql, all } from "./database/db";
 import { Invalid, positive, valid } from "../shared/validation";
 import { limited } from "./fetch";
@@ -30,15 +31,17 @@ api.delete("/session", async (c) => {
 	return c.json({ ok: true });
 });
 api.get("/bookmarks", async (c) => {
-	const { q, view, folder, tag, page } = c.req.query();
+	const { q, view, folder, tag, page, paged, cursor } = c.req.query();
+	const filters = {
+		q,
+		view,
+		folder: folder ? positive(Number(folder)) : undefined,
+		tag,
+	};
+	if (paged === "1")
+		return c.json(await listPage(c.env, { ...filters, cursor }));
 	return c.json(
-		await list(c.env, {
-			q,
-			view,
-			folder: folder ? positive(Number(folder)) : undefined,
-			tag,
-			page: positive(Number(page ?? 1)),
-		}),
+		await list(c.env, { ...filters, page: positive(Number(page ?? 1)) }),
 	);
 });
 api.patch("/bookmarks/:id", async (c) => {
@@ -129,9 +132,19 @@ api.post("/import", async (c) => {
 		).run();
 	return c.json({ added });
 });
-api.get("/export", async (c) =>
-	c.json(await backup(c.env, Number(c.req.query("after")) || undefined)),
-);
+api.get("/export", async (c) => {
+	const { part, run, after } = c.req.query();
+	if (part === undefined && run === undefined)
+		return c.json(await backup(c.env, Number(after) || undefined));
+	valid(after === undefined);
+	try {
+		return c.json(await exportPage(c.env, run, positive(Number(part))));
+	} catch (err) {
+		if (err instanceof Invalid)
+			return c.json({ error: "ชุดสำรองไม่สมบูรณ์ กรุณาส่งออกใหม่" }, 409);
+		throw err;
+	}
+});
 api.get("/settings", async (c) =>
 	c.json({ ai: await aiCommand(c.env, "status") }),
 );

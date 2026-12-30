@@ -59,8 +59,10 @@ export type Filter = {
 	view?: string;
 	page?: number;
 	after?: number;
+	upper?: number;
+	cursor?: string;
 };
-export async function list(e: Env, f: Filter) {
+async function selectRows(e: Env, f: Filter, paged: boolean) {
 	let query = projection;
 	const args: unknown[] = [owner(e)];
 	if (f.view !== "all")
@@ -83,16 +85,45 @@ export async function list(e: Env, f: Filter) {
 		query += ` AND (instr(lower(b.title),lower(?)) OR instr(lower(b.original_url),lower(?)) OR instr(lower(b.note),lower(?)) OR instr(lower(b.original_content),lower(?)) OR EXISTS(SELECT 1 FROM bookmark_tags bt JOIN tags t ON t.id=bt.tag_id WHERE bt.bookmark_id=b.id AND instr(lower(t.name),lower(?))))`;
 		args.push(...Array(5).fill(str(f.q, 200)));
 	}
-	if (f.after) {
-		query += " AND b.id<?";
-		args.push(positive(f.after));
+	// A single inclusive bound lets D1 seek directly to the next part.
+	// With two predicates SQLite can start every scan at the run's upper id.
+	let upper = f.upper;
+	if (upper !== undefined) valid(Number.isSafeInteger(upper) && upper >= 0);
+	if (f.cursor) {
+		valid(paged && /^[1-9]\d*$/.test(f.cursor));
+		upper = Math.min(upper ?? Infinity, positive(Number(f.cursor)) - 1);
+	}
+	if (f.after) upper = Math.min(upper ?? Infinity, positive(f.after) - 1);
+	if (upper !== undefined) {
+		query += " AND b.id<=?";
+		args.push(upper);
 	}
 	query +=
 		f.view === "random"
 			? " ORDER BY random() LIMIT 1"
-			: " ORDER BY b.id DESC LIMIT 10 OFFSET ?";
-	if (f.view !== "random") args.push(10 * (positive(f.page ?? 1) - 1));
+			: paged
+				? " ORDER BY b.id DESC LIMIT 11"
+				: " ORDER BY b.id DESC LIMIT 10 OFFSET ?";
+	if (paged && f.view !== "random" && f.page && !f.cursor) {
+		// An unexpired V1 Telegram menu may still contain an offset.
+		query += " OFFSET ?";
+		args.push(10 * (positive(f.page) - 1));
+	}
+	if (!paged && f.view !== "random")
+		args.push(10 * (positive(f.page ?? 1) - 1));
 	return (await all<Stored>(e, query, ...args)).map(decode);
+}
+export function list(e: Env, f: Filter) {
+	return selectRows(e, f, false);
+}
+export async function listPage(e: Env, f: Filter) {
+	const rows = await selectRows(e, f, true),
+		hasMore = rows.length > 10;
+	return {
+		items: rows.slice(0, 10),
+		hasMore,
+		nextCursor: hasMore ? String(rows[9].id) : null,
+	};
 }
 export const tags = (e: Env) =>
 	all<{ name: string }>(
