@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import type { Item } from "../../../shared/bookmarks";
-import { url } from "../../../shared/url";
+import { canonical } from "../../../shared/url";
 import { Sheet } from "../../components/Sheet";
 import { api } from "../../services/client";
 
@@ -18,7 +18,7 @@ export function AddSheet({
 		if (saving.current) return;
 		const original_url = String(data.get("url")).trim();
 		try {
-			url(original_url);
+			canonical(original_url);
 		} catch {
 			setError("กรอกลิงก์ http:// หรือ https:// ที่ถูกต้อง");
 			return;

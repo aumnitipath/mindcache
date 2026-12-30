@@ -297,6 +297,12 @@ test("direct browser, Telegram session, bot changes, pagination, import and relo
 		await add.click();
 		const link = insert.getByLabel("ลิงก์", { exact: true });
 		const submit = insert.getByRole("button", { name: "บันทึกลิงก์" });
+		await link.fill("https://example.org/%ff");
+		await submit.click();
+		await expect(insert.getByRole("alert")).toHaveText(
+			"กรอกลิงก์ http:// หรือ https:// ที่ถูกต้อง",
+		);
+		expect(writes).toEqual([]);
 		await link.fill(quickUrl);
 		await submit.click();
 		await expect(insert).toBeHidden();
