@@ -1,5 +1,55 @@
 # MindCache V2 · บันทึกตรวจรับ
 
+## Phase D1 · Quick Capture
+
+สาขา `feat/v2-phase-d` จาก develop `3ba67d097f1a80ec38a18da2e4bf8e7b563676c3` หลัง [PR #4](https://github.com/aumnitipath/mindcache/pull/4) รวมงานแก้ Phase C แล้ว [CI ของ merge commit](https://github.com/aumnitipath/mindcache/actions/runs/52846543519) ผ่าน ขั้น release ถูกข้าม
+
+- [API](guidelines/backend.md) เพิ่ม `POST /api/bookmarks` ใช้ session เดิม ตรวจสิทธิ์ซ้ำใน batch ส่งผล added, duplicate หรือ trashed พร้อม id และ version คงโน้ต แท็กและสถานะเมื่อซ้ำ ไม่มี migration หรือ dependency ใหม่
+- [ฟอร์มเพิ่มลิงก์](guidelines/frontend.md) ใช้คำขอเดียวเมื่อเว้นชื่อ ถ้าตั้งชื่อยังใช้ import เพื่อเก็บชื่อพร้อมลิงก์โดยไม่เพิ่มฟิลด์นอกสัญญา D1 ฟิลด์ note, tags และ folder_id เป็นตัวเลือกฝั่ง API แบบฟอร์มเดิมยังมีเฉพาะลิงก์และชื่อ
+- iPhone ใช้ Share เข้า Telegram หรือ [Shortcut เดิม](shortcut-api.md) ต่อไป ไม่เพิ่มอุปกรณ์หรือเส้นทาง /capture/v1 ซึ่งเป็นตัวเลือกแยก ขอบเขตครั้งนี้ไม่รวม D2–D4
+
+### หลักฐานในเครื่อง
+
+ตรึง base และ HEAD ก่อน commit ที่ `3ba67d0` ไม่มี staged diff ตรวจไฟล์แก้ 9 ไฟล์และ [เทสต์ใหม่](../tests/capture.test.ts) รวมใน manifest SHA-256 ของ 148 ไฟล์ `6bf9687a69329acddf69dc24b84fc27da35d84e7fa9a087f658a2773e894184a` ก่อนเพิ่มบันทึกนี้
+
+| รายการ | ผล |
+| --- | --- |
+| ก่อนแก้ | PASSED ชุดเดิม 107/107 และ Playwright 54/54 จากนั้น FAILED ตามคาด เทสต์ใหม่ 5 ข้อได้ 404 และ [ฟอร์ม](../tests/app.spec.ts) ส่ง import สองครั้ง |
+| หลังแก้ | PASSED exit 0 สำหรับ pnpm check 115/115 ไม่มี skip, pnpm build แบบ dry-run, pnpm test:e2e 54/54 ทั้งสอง viewport, release guards 6/6 และ git diff --check |
+| ฐานและ smoke | PASSED ติดตั้ง 6 migrations บน local D1 รันซ้ำไม่มีงานค้าง ทดสอบ upgrade และ recovery ในชุดหลัก foreign_key_check ว่าง Wrangler ปฏิเสธ integrity_check ด้วย SQLITE_AUTH จึงตรวจไฟล์ local ด้วย SQLite แบบอ่านอย่างเดียวได้ ok และ pnpm smoke ผ่าน 4 จุด |
+| ตรวจอิสระ | PASSED ผู้ตรวจโค้ดไม่พบ P0–P3 ค้างหลังแก้ ผู้ทดสอบตรวจ manifest, รัน lint, typecheck, build, release guards และ SQLite แยกเอง ส่วนการรันชุดเต็มซ้ำใน sandbox ติด IPC, Chrome และ loopback จึงตรวจ log และภาพจากสำเนาหลักที่ hash ตรงกัน |
+
+แก้หลังตรวจอิสระ 1 รอบ ยืนยันด้วยเทสต์ที่ล้มก่อนแก้ 4 กรณี แล้วผ่านชุด capture 8/8
+
+- P2 จำกัดชื่อโดเมนที่สร้างอัตโนมัติให้ส่งออกและกู้คืน JSON v1 ได้ ทดสอบโดเมนยาว 250–253 ตัวและ URL เต็มผ่าน [ตัวอ่านไฟล์](../web/features/settings/import.ts) และ merge เข้าอีกฐาน
+- P3 ปฏิเสธ UTF-8 ผิดรูปเฉพาะ Quick Capture และทดสอบอักษรไทยที่แบ่งหลาย chunk
+- P3 [งาน metadata](../api/jobs/metadata.ts) สร้างหมวดตามกฎและแก้รายการใน batch เดียว ตรวจล็อกและถังขยะตอนเขียน ป้องกันหมวดว่างเมื่อเลือกหมวดเองหรือย้ายรายการระหว่างรอ
+
+ทดสอบคำขอพร้อมกัน การถอน session ระหว่างส่งข้อมูล หมวดต่างเจ้าของ หมวดซ้อน การล็อกหมวดเมื่อรับ metadata การย้อนทั้งชุดเมื่อคิวล้ม และลิงก์ในถังขยะ ตรวจภาพคลังจำลองบนมือถือและเดสก์ท็อป ไม่ได้ทดสอบกับ Telegram หรืออุปกรณ์จริง
+
+### เปรียบเทียบการเพิ่มลิงก์แบบไม่ตั้งชื่อ
+
+ใช้ seed และการนับ D1 จาก [benchmark](../tests/benchmark.ts) ในสำเนาชั่วคราว เพิ่มกรณี URL ใหม่ใน Inbox ไม่มีแท็ก เปรียบเทียบ import เดิมกับ capture ภายใต้ session ที่เปิดแล้ว ปิด AI และ fetch อุ่น 3 รอบ วัด 20 รอบต่อกรณีด้วย Node 22.22.3 และ Miniflare มีชุดทดสอบอื่นรันร่วมเครื่อง เวลานี้ไม่ใช่ Worker CPU
+
+| ขนาดคลัง | แถวอ่านเดิม / ใหม่ | แถวเขียนเดิม / ใหม่ | p50 เดิม / ใหม่ (ms) | p95 เดิม / ใหม่ (ms) |
+| ---: | ---: | ---: | ---: | ---: |
+| 100 | 27 / 14 | 16 / 12 | 90.6 / 47.5 | 132.7 / 72.1 |
+| 1,000 | 117 / 14 | 16 / 12 | 85.5 / 45.4 | 122.1 / 64.3 |
+| 10,000 | 1,017 / 14 | 16 / 12 | 83.2 / 37.6 | 107.8 / 40.6 |
+
+คำขอ HTTP ลดจาก 2 เหลือ 1 และเรียก D1 จาก 7 เหลือ 2 ครั้ง การส่งซ้ำแบบไม่ระบุหมวดอ่าน 13 แถว เขียน 0 แถวในตัวอย่างทั้งสามขนาด JS เริ่มต้นหลัง gzip เพิ่มจาก 81.15 เป็น 81.22 kB ส่วน Worker จาก 86.53 เป็น 87.27 KiB หากเพิ่ม 5 ลิงก์ต่อวันแบบเดียวกันจะอ่านประมาณ 70 แถว เขียน 60 แถว เฉพาะการบันทึก ไม่รวมการโหลดคลังซ้ำและงานอื่น ดู [ราคา D1](https://developers.cloudflare.com/d1/platform/pricing/) และ [ข้อจำกัด Worker](https://developers.cloudflare.com/workers/platform/limits/) ยังไม่ได้วัดโควตาจริง
+
+### สถานะส่งมอบ
+
+- `d9ba0ce feat(api): capture bookmarks atomically under the Mini App session`
+- `fc2b96f feat(web): save untitled links in one request and distinguish trash`
+
+ตรวจ tree ของทั้งสอง commit ตรงสำเนาที่ผ่าน pnpm check 115/115, build และ Playwright 54/54 รวมกรณี API ใหม่กับเว็บเดิม บันทึก SHA และผลตรวจจาก HEAD หลัง commit เอกสารในรายงานส่งมอบ
+
+**ร่างสำหรับ PR รวม Phase D** เพิ่ม Quick Capture แบบคำขอเดียวใน Mini App ตรวจเจ้าของและ session ใน D1 batch ป้องกันการเขียนทับและการกู้คืนโดยไม่ตั้งใจ รักษาการตั้งชื่อและสิทธิ์ของ Shortcut ถ้าต้องย้อน ให้นำ Mini App รุ่นเดิมกลับก่อนหรือพร้อม Worker รุ่นเดิม ข้อมูลยังใช้ schema เดิมได้
+
+**ขั้นต่อไป** รอเจ้าของตรวจ D1 และสั่ง `START D2` บนสาขาเดิม PR ของ D เปิดหลัง D4 และอนุมัติแยกเท่านั้น PR URL, CI ของสาขา D และ merge SHA ยังไม่มี (NOT RUN) ไม่มีการ push หรือเปลี่ยนระบบจริง
+
 ## Phase C · Mini App Redesign
 
 สาขา `feat/v2-phase-c` เริ่มจาก `9fd2ca81a647037dc092cef8f170f2e3284f28ff` ตรงกับ develop บน GitHub หลัง [PR #2](https://github.com/aumnitipath/mindcache/pull/2) รวม Phase B แล้ว [CI ของ merge SHA](https://github.com/aumnitipath/mindcache/actions/runs/52788334817/job/163394764321) ผ่าน เจ้าของอนุมัติการพัฒนาและ commits ในเครื่องสำหรับ Phase C
