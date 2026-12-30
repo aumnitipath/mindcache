@@ -3,6 +3,7 @@ import type { Item } from "../../../shared/bookmarks";
 import { api } from "../../services/client";
 import { exportData } from "./export";
 import type { readImport } from "./import";
+const maxBackupBytes = 16_000_000;
 type Preview = ReturnType<typeof readImport> & { added: number };
 type SettingsResponse = {
 	ai: string;
@@ -75,7 +76,7 @@ export function Settings({ changed }: { changed: () => void }) {
 	async function inspect(file: File) {
 		setPreview(undefined);
 		setCursor(0);
-		if (file.size > 16000000) throw Error();
+		if (file.size > maxBackupBytes) throw Error();
 		const { readImport } = await import("./import");
 		const parsed = readImport(await file.text());
 		const added = await transfer(parsed.items, false);
@@ -84,12 +85,13 @@ export function Settings({ changed }: { changed: () => void }) {
 	}
 	async function download() {
 		const data = await exportData();
+		const file = new Blob([JSON.stringify(data)], { type: "application/json" });
+		if (file.size > maxBackupBytes) {
+			setMessage("ไฟล์เกิน 16 MB กรุณาส่ง /export ใน Telegram เพื่อรับไฟล์แยกส่วน");
+			return;
+		}
 		const a = document.createElement("a");
-		a.href = URL.createObjectURL(
-			new Blob([JSON.stringify(data)], {
-				type: "application/json",
-			}),
-		);
+		a.href = URL.createObjectURL(file);
 		a.download = "mindcache.json";
 		a.click();
 		setTimeout(() => URL.revokeObjectURL(a.href), 30000);

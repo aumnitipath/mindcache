@@ -662,3 +662,30 @@ test("A3 · multiline titles and CRLF notes survive unrelated edits", async ({
 	expect(patches).toEqual([{ id: 2, version: 1, patch: { note: "โน้ตใหม่" } }]);
 	expect(rows[1].title).toBe(original.title);
 });
+
+test("A1 · enforce the UTF-8 import limit on the entire download", async ({
+	page,
+}) => {
+	const { items, manifest, unexpected } = await fixture(page, 1);
+	// Pad the manifest to exercise real byte sizes without thousands of API requests.
+	const padded = Object.assign(manifest, { padding: "" });
+	const size = Buffer.byteLength(
+		JSON.stringify({ version: 1, items, manifest }),
+	);
+	const remaining = 16_000_000 - size;
+	padded.padding =
+		"ก".repeat(Math.floor(remaining / 3)) + "x".repeat(remaining % 3);
+	await page.getByRole("button", { name: "ตั้งค่า" }).first().click();
+	const download = page.getByRole("button", { name: "ส่งออก JSON" });
+	const received: string[] = [];
+	page.on("download", (file) => received.push(file.suggestedFilename()));
+	const pending = page.waitForEvent("download");
+	await download.click();
+	const file = await pending;
+	expect((await readFile(await file.path())).byteLength).toBe(16_000_000);
+	padded.padding += "x";
+	await download.click();
+	await expect(page.getByText(/16 MB.*\/export/)).toBeVisible();
+	expect(received).toEqual(["mindcache.json"]);
+	expect(unexpected).toEqual([]);
+});
