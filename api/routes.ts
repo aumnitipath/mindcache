@@ -1,3 +1,4 @@
+import { related } from "./modules/bookmarks/related";
 import { exportPage } from "./modules/bookmarks/export";
 import { bulk } from "./modules/bookmarks/bulk";
 import { api } from "./middleware/session";
@@ -32,9 +33,11 @@ api.delete("/session", async (c) => {
 	return c.json({ ok: true });
 });
 api.get("/bookmarks", async (c) => {
-	const { q, view, folder, tag, page, paged, cursor } = c.req.query();
+	const { q, view, folder, tag, page, paged, cursor, summary } = c.req.query();
+	valid(summary === undefined || summary === "0" || summary === "1");
 	const filters = {
 		q,
+		summary: summary === "1",
 		view,
 		folder: folder ? positive(Number(folder)) : undefined,
 		tag,
@@ -45,6 +48,9 @@ api.get("/bookmarks", async (c) => {
 		await list(c.env, { ...filters, page: positive(Number(page ?? 1)) }),
 	);
 });
+api.get("/bookmarks/:id/related", async (c) =>
+	c.json(await related(c.env, Number(c.req.param("id")))),
+);
 api.post("/bookmarks", async (c) => {
 	const result = await captureBookmark(
 		c.env,

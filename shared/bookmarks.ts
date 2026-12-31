@@ -21,6 +21,13 @@ export type Row = {
 	link_status?: string | null;
 };
 
+export type Related = Pick<
+	Row,
+	"id" | "title" | "original_url" | "original_content"
+> & {
+	reason: string;
+};
+
 export type Folder = {
 	id: number;
 	parent_id: number | null;

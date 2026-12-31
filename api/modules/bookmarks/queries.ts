@@ -2,9 +2,11 @@ import type { Row } from "../../../shared/bookmarks";
 import { all, type Env, owner, sql } from "../../database/db";
 import { str, valid, positive } from "../../../shared/validation";
 export type Stored = Omit<Row, "tags"> & { tags: string };
-export const projection = `SELECT b.*,f.name folder,
-(SELECT json_group_array(name) FROM bookmark_tags bt JOIN tags t ON t.id=bt.tag_id WHERE bt.bookmark_id=b.id) tags
-FROM bookmarks b JOIN folders f ON b.folder_id=f.id WHERE b.owner_id=?`;
+const columns = `b.*,f.name folder,
+(SELECT json_group_array(name) FROM bookmark_tags bt JOIN tags t ON t.id=bt.tag_id WHERE bt.bookmark_id=b.id AND t.owner_id=b.owner_id) tags`;
+const source =
+	"FROM bookmarks b JOIN folders f ON b.folder_id=f.id AND f.owner_id=b.owner_id WHERE b.owner_id=?";
+export const projection = `SELECT ${columns} ${source}`;
 export function decode(r: Stored): Row {
 	const {
 		source,
@@ -54,6 +56,7 @@ export async function get(e: Env, id: number) {
 }
 export type Filter = {
 	q?: string;
+	summary?: boolean;
 	tag?: string;
 	folder?: number;
 	view?: string;
@@ -62,8 +65,23 @@ export type Filter = {
 	upper?: number;
 	cursor?: string;
 };
+// instr treats %, _ and backslashes literally. A missing field cannot match.
+function searchRank(summary: boolean) {
+	const fields = ["b.title", "b.note", "b.original_url", "b.original_content"];
+	if (summary) fields.push("b.summary");
+	const position = (field: string) =>
+		`CASE coalesce(instr(lower(${field}),q),0) WHEN 0 THEN 3 WHEN 1 THEN 1 ELSE 2 END`;
+	return `CASE WHEN lower(b.title)=q THEN 0 ELSE min(
+		${fields.map(position).join(",")},
+		coalesce((SELECT min(CASE WHEN lower(t.name)=q THEN 0 ELSE ${position("t.name")} END)
+			FROM bookmark_tags bt JOIN tags t ON t.id=bt.tag_id
+			WHERE bt.bookmark_id=b.id AND t.owner_id=b.owner_id),3)
+	) END`;
+}
+
 async function selectRows(e: Env, f: Filter, paged: boolean) {
-	let query = projection;
+	let query = "";
+	const term = str(f.q ?? "", 200);
 	const args: unknown[] = [owner(e)];
 	if (f.view !== "all")
 		query +=
@@ -78,19 +96,17 @@ async function selectRows(e: Env, f: Filter, paged: boolean) {
 	}
 	if (f.tag) {
 		query +=
-			" AND EXISTS(SELECT 1 FROM bookmark_tags bt JOIN tags t ON t.id=bt.tag_id WHERE bt.bookmark_id=b.id AND t.name=?)";
+			" AND EXISTS(SELECT 1 FROM bookmark_tags bt JOIN tags t ON t.id=bt.tag_id WHERE bt.bookmark_id=b.id AND t.owner_id=b.owner_id AND t.name=?)";
 		args.push(str(f.tag, 40));
 	}
-	if (f.q) {
-		query += ` AND (instr(lower(b.title),lower(?)) OR instr(lower(b.original_url),lower(?)) OR instr(lower(b.note),lower(?)) OR instr(lower(b.original_content),lower(?)) OR EXISTS(SELECT 1 FROM bookmark_tags bt JOIN tags t ON t.id=bt.tag_id WHERE bt.bookmark_id=b.id AND instr(lower(t.name),lower(?))))`;
-		args.push(...Array(5).fill(str(f.q, 200)));
-	}
-	// A single inclusive bound lets D1 seek directly to the next part.
-	// With two predicates SQLite can start every scan at the run's upper id.
+	// Old Telegram search pages carry either an offset or an id-only cursor.
+	const legacy = !!f.cursor && /^[1-9]\d*$/.test(f.cursor);
+	const legacyOffset = paged && !!f.page && !f.cursor;
+	const ranked = !!term && !legacy && !legacyOffset && f.view !== "random";
 	let upper = f.upper;
 	if (upper !== undefined) valid(Number.isSafeInteger(upper) && upper >= 0);
-	if (f.cursor) {
-		valid(paged && /^[1-9]\d*$/.test(f.cursor));
+	if (legacy) {
+		valid(paged);
 		upper = Math.min(upper ?? Infinity, positive(Number(f.cursor)) - 1);
 	}
 	if (f.after) upper = Math.min(upper ?? Infinity, positive(f.after) - 1);
@@ -98,31 +114,52 @@ async function selectRows(e: Env, f: Filter, paged: boolean) {
 		query += " AND b.id<=?";
 		args.push(upper);
 	}
+	if (term) {
+		// Score compact id/rank pairs once. Fetch full rows and tags only for this page.
+		query = `WITH needle(q) AS (SELECT lower(?)), scored AS MATERIALIZED (
+			SELECT b.id, ${searchRank(!!f.summary)} AS rank FROM needle,
+			bookmarks b WHERE b.owner_id=?${query}
+		), hits AS (SELECT id,rank FROM scored WHERE rank<3`;
+		args.unshift(term);
+	} else query = source + query;
+	if (f.cursor && !legacy) {
+		const parts = /^([0-2]):([1-9]\d*)$/.exec(f.cursor);
+		valid(paged && ranked && parts);
+		query += " AND (rank>? OR (rank=? AND id<?))";
+		args.push(Number(parts[1]), Number(parts[1]), positive(Number(parts[2])));
+	}
+	const order = ranked ? "rank, id DESC" : "id DESC";
 	query +=
 		f.view === "random"
 			? " ORDER BY random() LIMIT 1"
-			: paged
-				? " ORDER BY b.id DESC LIMIT 11"
-				: " ORDER BY b.id DESC LIMIT 10 OFFSET ?";
-	if (paged && f.view !== "random" && f.page && !f.cursor) {
-		// An unexpired V1 Telegram menu may still contain an offset.
+			: ` ORDER BY ${term ? order : "b.id DESC"} LIMIT ${paged ? 11 : 10}`;
+	if (f.view !== "random" && (!paged || legacyOffset)) {
 		query += " OFFSET ?";
-		args.push(10 * (positive(f.page) - 1));
-	}
-	if (!paged && f.view !== "random")
 		args.push(10 * (positive(f.page ?? 1) - 1));
-	return (await all<Stored>(e, query, ...args)).map(decode);
+	}
+	if (term) {
+		query += `) SELECT ${columns}${ranked ? ",hits.rank" : ""}
+			FROM hits JOIN bookmarks b ON b.id=hits.id
+			JOIN folders f ON f.id=b.folder_id AND f.owner_id=b.owner_id
+			WHERE b.owner_id=? ORDER BY ${ranked ? "hits.rank," : ""} b.id DESC`;
+		args.push(owner(e));
+	} else query = `SELECT ${columns} ${query}`;
+	return all<Stored & { rank?: number }>(e, query, ...args);
 }
-export function list(e: Env, f: Filter) {
-	return selectRows(e, f, false);
+export async function list(e: Env, f: Filter) {
+	return (await selectRows(e, f, false)).map(decode);
 }
 export async function listPage(e: Env, f: Filter) {
-	const rows = await selectRows(e, f, true),
-		hasMore = rows.length > 10;
+	const rows = await selectRows(e, f, true);
+	const last = rows.length > 10 ? rows[9] : undefined;
 	return {
-		items: rows.slice(0, 10),
-		hasMore,
-		nextCursor: hasMore ? String(rows[9].id) : null,
+		items: rows.slice(0, 10).map(decode),
+		hasMore: !!last,
+		nextCursor: last
+			? last.rank === undefined
+				? String(last.id)
+				: `${last.rank}:${last.id}`
+			: null,
 	};
 }
 export const tags = (e: Env) =>
