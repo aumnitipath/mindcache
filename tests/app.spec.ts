@@ -134,11 +134,31 @@ test("direct browser, Telegram session, bot changes, pagination, import and relo
 		await expect(page.getByText("คู่มือ 10", { exact: true })).toBeVisible();
 		await page.screenshot({ path: info.outputPath("library.png") });
 		expect(await attempt(launch)).toBe(401);
+		const reading = page.getByRole("region", { name: "กลับมาอ่าน" });
+		await expect(reading).toHaveCount(0);
+		await DB.prepare("UPDATE bookmarks SET created_at=? WHERE id IN (1,2,12)")
+			.bind(Date.parse("2024-02-29T17:05:00Z"))
+			.run();
+		await page.getByRole("button", { name: "โหลดใหม่" }).click();
+		await expect(reading.getByRole("link")).toHaveCount(2);
+		await expect(reading.getByText(/1 มี.ค. 67/)).toHaveCount(3);
+		const firstLink = reading.getByRole("link").first();
+		const linkHeight = await firstLink.evaluate((link) => link.clientHeight);
+		await reading.locator("summary").click();
+		await expect(reading.getByText(text)).toBeVisible();
+		// Opening the adjacent text must not turn empty space into a link.
+		expect(await firstLink.evaluate((link) => link.clientHeight)).toBe(
+			linkHeight,
+		);
+		await page.screenshot({ path: info.outputPath("rediscovery.png") });
+		await reading.getByRole("button", { name: "ซ่อน" }).click();
+		await expect(reading.getByRole("link")).toHaveCount(0);
 		await DB.prepare(
 			"UPDATE bookmarks SET summary='ค้นในสรุป' WHERE id=11",
 		).run();
 		const search = page.getByRole("searchbox");
 		await search.fill("ในสรุป");
+		await expect(reading).toHaveCount(0);
 		await expect(page.getByText("ไม่พบผลการค้นหา")).toBeVisible();
 		await expect(page.locator("article")).toHaveCount(0);
 		const summary = page.getByRole("checkbox", { name: "ค้นในสรุปด้วย" });
@@ -150,6 +170,9 @@ test("direct browser, Telegram session, bot changes, pagination, import and relo
 		await search.fill("");
 		await expect(summary).toHaveCount(0);
 		await expect(page.locator("article")).toHaveCount(10);
+		await expect(reading.getByRole("button", { name: "แสดง" })).toBeVisible();
+		await reading.getByRole("button", { name: "แสดง" }).click();
+		await expect(reading.getByRole("link")).toHaveCount(2);
 		await page.getByText("คู่มือ 10", { exact: true }).click();
 		await page.getByRole("dialog").getByLabel("โน้ต").fill("แก้จากแอป");
 		const related = page.getByRole("region", { name: "รายการที่เกี่ยวข้อง" });
@@ -169,6 +192,7 @@ test("direct browser, Telegram session, bot changes, pagination, import and relo
 		await page.getByRole("button", { name: "ถัดไป", exact: true }).click();
 		await expect(page.getByText("คู่มือ 0", { exact: true })).toBeVisible();
 		await expect(page.getByText("คู่มือ 1", { exact: true })).toBeVisible();
+		await expect(reading).toHaveCount(0);
 		await webhook(
 			e,
 			{

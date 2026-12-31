@@ -748,22 +748,79 @@ summary {
 	font-weight: 650;
 	margin-bottom: 8px;
 }
-.related a,
-.related summary {
+:is(.related, .reading-items) a,
+:is(.related, .reading-items) summary {
 	display: block;
 	padding: 10px 0;
 	color: var(--accent);
 }
-.related summary {
+:is(.related, .reading-items) summary {
 	display: list-item;
 }
-.related small {
+:is(.related, .reading-items) small {
 	display: block;
 	color: var(--muted);
 	font-size: 0.875rem;
 }
-.related p {
+:is(.related, .reading-items) p {
 	white-space: pre-wrap;
+}
+.reading-list {
+	background: var(--raised);
+	border-radius: var(--radius);
+	padding-inline: 14px 4px;
+	margin-bottom: 12px;
+	overflow-wrap: anywhere;
+}
+.reading-header,
+.reading-header h2 {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.reading-header {
+	justify-content: space-between;
+}
+.reading-header h2 {
+	font-weight: 650;
+}
+.reading-header svg {
+	color: var(--accent);
+}
+.reading-items {
+	align-items: start;
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+	column-gap: 16px;
+	padding: 0 10px 4px 0;
+}
+.reading-items > * {
+	border-top: 1px solid var(--line);
+}
+.reading-items .preview-title {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+.reading-items .preview-id {
+	white-space: nowrap;
+}
+.reading-items .preview-name {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	overflow: hidden;
+}
+.reading-items summary {
+	list-style-position: inside;
+}
+.reading-items summary .preview-title {
+	display: inline-flex;
+	vertical-align: top;
+	max-width: calc(100% - 24px);
+}
+.reading-items p {
+	padding-bottom: 12px;
 }
 input[type="file"]::file-selector-button {
 	color: var(--accent);

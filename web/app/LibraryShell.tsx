@@ -4,6 +4,7 @@ import type { Folder, Patch, Row } from "../../shared/bookmarks";
 import { Sheet } from "../components/Sheet";
 import { AddSheet } from "../features/bookmarks/AddSheet";
 import { BookmarkList } from "../features/bookmarks/BookmarkList";
+import { ReadingList } from "../features/bookmarks/ReadingList";
 import { BulkBar } from "../features/bookmarks/BulkBar";
 import { EditSheet } from "../features/bookmarks/EditSheet";
 import { useBookmarkActions } from "../features/bookmarks/useBookmarkActions";
@@ -48,6 +49,7 @@ export function LibraryShell() {
 	const secondary = view === "stats" || view === "settings";
 	const {
 		rows,
+		rediscovery,
 		folders,
 		folder,
 		tags,
@@ -227,6 +229,7 @@ export function LibraryShell() {
 						</>
 					)}
 				</header>
+				<ReadingList items={rediscovery} />
 				{!secondary && (
 					<div className="library-toolbar">
 						<h2>{query.trim() ? "ผลการค้นหา" : "ล่าสุด"}</h2>

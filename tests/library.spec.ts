@@ -52,6 +52,7 @@ async function fixture(
 		sessionUnavailable: false,
 		listReady: undefined as Promise<void> | undefined,
 		newerTrash: false,
+		rediscovery: undefined as Row[] | undefined,
 	};
 	const items = rows
 		.slice(0, exportSize)
@@ -282,6 +283,10 @@ async function fixture(
 						url.searchParams.get("paged") === "1"
 							? {
 									items: current,
+									rediscovery:
+										url.searchParams.get("rediscovery") === "1"
+											? state.rediscovery
+											: undefined,
 									hasMore,
 									nextCursor: hasMore ? "next+10" : null,
 								}
@@ -1336,5 +1341,61 @@ test("D2 related links and text preserve drafts and ignore unusable links", asyn
 		.click();
 	await expect(region).toHaveCount(0);
 	expect(patches).toEqual([]);
+	expect(unexpected).toEqual([]);
+});
+
+test("D3 opens safe links without marking read and removes stale suggestions on refresh", async ({
+	page,
+}, info) => {
+	await page.addInitScript(() =>
+		localStorage.setItem("mindcache-appearance", "telegram"),
+	);
+	const { state, opens, patches, unexpected } = await fixture(page);
+	state.rediscovery = [
+		{ ...bookmarks[10], title: "กำลังอ่านคู่มือเก็บข้อมูลภาษาไทย".repeat(6) },
+		{ ...bookmarks[9], original_url: "javascript:void(0)" },
+		{ ...bookmarks[8], title: "บทความจากคลัง" },
+	];
+	const refresh = page.getByRole("button", { name: "โหลดใหม่" });
+	await refresh.click();
+	const region = page.getByRole("region", { name: "กลับมาอ่าน" });
+	await expect(region.getByRole("link")).toHaveCount(2);
+	await expect(region.getByRole("link").first()).toHaveAttribute(
+		"href",
+		bookmarks[10].original_url,
+	);
+	await page.screenshot({ path: info.outputPath("rediscovery-light.png") });
+	await page.evaluate(() => window.dispatchEvent(new Event("messagetheme")));
+	await page.screenshot({ path: info.outputPath("rediscovery-dark.png") });
+	expect(
+		await region.evaluate(
+			(element) => element.scrollWidth <= element.clientWidth,
+		),
+	).toBe(true);
+	expect(opens).toEqual([]);
+	await region.getByRole("link").first().click();
+	await expect.poll(() => opens).toEqual([11]);
+	await page.evaluate(() => window.dispatchEvent(new Event("messageopened")));
+	await expect(page.locator("html")).toHaveAttribute(
+		"data-opened",
+		bookmarks[10].original_url,
+	);
+	expect(patches).toEqual([]);
+	let release!: () => void;
+	state.listReady = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	state.rediscovery = [];
+	const list = page.getByRole("region", { name: "บุ๊กมาร์ก" });
+	try {
+		await refresh.click();
+		await expect(list).toHaveAttribute("aria-busy", "true");
+		await expect(region).toHaveCount(0);
+	} finally {
+		release();
+	}
+	await expect(list).toHaveAttribute("aria-busy", "false");
+	await expect(region).toHaveCount(0);
+	await expect(page.locator("article")).toHaveCount(10);
 	expect(unexpected).toEqual([]);
 });

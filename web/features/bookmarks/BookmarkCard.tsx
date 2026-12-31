@@ -2,14 +2,7 @@ import { Check, ExternalLink, FileText, Star } from "lucide-react";
 import type { Patch, Row } from "../../../shared/bookmarks";
 import { api } from "../../services/client";
 import { tg } from "../../services/telegram";
-
-const date = (time: number) =>
-	new Date(time).toLocaleDateString("th-TH", {
-		timeZone: "Asia/Bangkok",
-		day: "numeric",
-		month: "short",
-		year: "2-digit",
-	});
+import { bookmarkDate } from "./bookmarkDate";
 
 export function BookmarkCard({
 	row,
@@ -122,7 +115,7 @@ export function BookmarkCard({
 						{row.is_read ? "อ่านแล้ว" : "ยังไม่อ่าน"}
 					</button>
 				)}
-				<small>{date(row.created_at)}</small>
+				<small>{bookmarkDate(row.created_at)}</small>
 				{row.deleted_at ? (
 					<button
 						type="button"

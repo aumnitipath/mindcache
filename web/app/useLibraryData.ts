@@ -1,8 +1,13 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
-import type { Folder, Row } from "../../shared/bookmarks";
+import type { Folder, Rediscovery, Row } from "../../shared/bookmarks";
 import { api } from "../services/client";
 
-type Page = { items: Row[]; nextCursor: string | null; hasMore: boolean };
+type Page = {
+	items: Row[];
+	nextCursor: string | null;
+	hasMore: boolean;
+	rediscovery?: Rediscovery[];
+};
 
 export function useLibraryData({
 	view,
@@ -82,6 +87,8 @@ export function useLibraryData({
 		if (!listActive || waitingForInbox) return;
 		let live = true;
 		const params = new URLSearchParams({ view, paged: "1", q: query });
+		if (view === "library" && !query.trim() && !cursor)
+			params.set("rediscovery", "1");
 		if (summary) params.set("summary", "1");
 		if (cursor) params.set("cursor", cursor);
 		if (folderId) params.set("folder", String(folderId));
@@ -125,6 +132,7 @@ export function useLibraryData({
 		setSelected,
 	]);
 	return {
+		rediscovery: loading ? [] : (current?.rediscovery ?? []),
 		rows: listError ? [] : (current?.items ?? []),
 		listError,
 		folders,
