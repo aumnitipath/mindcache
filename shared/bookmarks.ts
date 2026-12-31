@@ -21,12 +21,9 @@ export type Row = {
 	link_status?: string | null;
 };
 
-export type Related = Pick<
-	Row,
-	"id" | "title" | "original_url" | "original_content"
-> & {
-	reason: string;
-};
+type Preview = Pick<Row, "id" | "title" | "original_url" | "original_content">;
+export type Related = Preview & { reason: string };
+export type Rediscovery = Preview & Pick<Row, "created_at">;
 
 export type Folder = {
 	id: number;

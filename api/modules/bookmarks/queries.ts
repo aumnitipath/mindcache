@@ -1,4 +1,4 @@
-import type { Row } from "../../../shared/bookmarks";
+import type { Rediscovery, Row } from "../../../shared/bookmarks";
 import { all, type Env, owner, sql } from "../../database/db";
 import { str, valid, positive } from "../../../shared/validation";
 export type Stored = Omit<Row, "tags"> & { tags: string };
@@ -54,6 +54,21 @@ export async function get(e: Env, id: number) {
 	valid(row);
 	return decode(row);
 }
+// Bangkok has a fixed UTC+7 offset. The same local time seven days ago
+// is exactly 168 hours earlier, including across month and year boundaries.
+export function rediscover(e: Env, now = Date.now()) {
+	return all<Rediscovery>(
+		e,
+		`SELECT id,title,created_at,original_url,
+			CASE WHEN original_url='' THEN original_content END original_content
+		FROM bookmarks INDEXED BY unread
+		WHERE owner_id=? AND deleted_at IS NULL AND is_read=0 AND created_at<?
+		ORDER BY created_at,id LIMIT 3`,
+		owner(e),
+		now - 7 * 86_400_000,
+	);
+}
+
 export type Filter = {
 	q?: string;
 	summary?: boolean;

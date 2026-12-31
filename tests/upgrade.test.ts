@@ -10,7 +10,7 @@ import { migrate, migrations } from "./db";
 import { all, sql, type Env } from "../api/database/db";
 import { library } from "./library-api";
 import { bulk } from "../api/modules/bookmarks/bulk";
-import { listPage } from "../api/modules/bookmarks/queries";
+import { listPage, rediscover } from "../api/modules/bookmarks/queries";
 
 // Capture the real bound query for replay with D1 metadata and EXPLAIN.
 function captureQuery(e: Env) {
@@ -265,4 +265,34 @@ test("D2 popular tag and folder walk bounded windows before scoring", async () =
 	);
 	for (const index of ["by_tag", "folder_items"])
 		assert.ok(plan.some((row) => row.detail.includes(index)));
+});
+
+test("D3 uses unread to seek directly past trash and read items without sorting", async () => {
+	const { e } = await library(1);
+	await sql(
+		e,
+		`WITH RECURSIVE seq(n) AS (SELECT 2 UNION ALL SELECT n+1 FROM seq WHERE n<10000)
+		INSERT INTO bookmarks(owner_id,original_url,canonical_url,title,folder_id,created_at,stamp,is_read,deleted_at)
+		SELECT '123','https://example.org/'||n,'seed-'||n,'ไทย',1,n,'fixture',
+			n<5000,CASE WHEN n>=5000 AND n<9998 THEN 1 END FROM seq`,
+	).run();
+	const { measured, captured } = captureQuery(e);
+	const rows = await rediscover(measured, 1_000_000_000);
+	assert.deepEqual(
+		rows.map((row) => row.id),
+		[9998, 9999, 10000],
+	);
+	const result = await sql(e, captured.statement, ...captured.args).all();
+	assert.equal(result.meta.rows_written, 0);
+	assert.ok(
+		result.meta.rows_read < 20,
+		"read " + result.meta.rows_read + " rows",
+	);
+	const plan = await all<{ detail: string }>(
+		e,
+		"EXPLAIN QUERY PLAN " + captured.statement,
+		...captured.args,
+	);
+	assert.ok(plan.some((row) => row.detail.includes("USING INDEX unread")));
+	assert.ok(!plan.some((row) => row.detail.includes("TEMP B-TREE")));
 });

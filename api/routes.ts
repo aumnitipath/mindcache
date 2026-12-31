@@ -7,7 +7,14 @@ import { aiReport } from "./modules/ai/ai";
 import { backup } from "./modules/bookmarks/backup";
 import { captureBookmark, edit, merge } from "./modules/bookmarks/writes";
 import { folders, addFolder, reparent } from "./modules/folders/tree";
-import { get, list, listPage, stats, tags } from "./modules/bookmarks/queries";
+import {
+	get,
+	list,
+	listPage,
+	rediscover,
+	stats,
+	tags,
+} from "./modules/bookmarks/queries";
 import { hash, owner, sql, all } from "./database/db";
 import { Invalid, positive, valid } from "../shared/validation";
 import { limited } from "./fetch";
@@ -33,7 +40,11 @@ api.delete("/session", async (c) => {
 	return c.json({ ok: true });
 });
 api.get("/bookmarks", async (c) => {
-	const { q, view, folder, tag, page, paged, cursor, summary } = c.req.query();
+	const { q, view, folder, tag, page, paged, cursor, summary, rediscovery } =
+		c.req.query();
+	valid(
+		rediscovery === undefined || rediscovery === "0" || rediscovery === "1",
+	);
 	valid(summary === undefined || summary === "0" || summary === "1");
 	const filters = {
 		q,
@@ -42,8 +53,23 @@ api.get("/bookmarks", async (c) => {
 		folder: folder ? positive(Number(folder)) : undefined,
 		tag,
 	};
-	if (paged === "1")
-		return c.json(await listPage(c.env, { ...filters, cursor }));
+	if (paged === "1") {
+		const result = await listPage(c.env, { ...filters, cursor });
+		if (
+			rediscovery === "1" &&
+			(!view || view === "library") &&
+			!cursor &&
+			!q?.trim() &&
+			!tag &&
+			!folder &&
+			result.items.length
+		) {
+			// Optional suggestions must not prevent access to the library.
+			const items = await rediscover(c.env).catch(() => []);
+			return c.json({ ...result, rediscovery: items });
+		}
+		return c.json(result);
+	}
 	return c.json(
 		await list(c.env, { ...filters, page: positive(Number(page ?? 1)) }),
 	);
