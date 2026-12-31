@@ -134,8 +134,31 @@ test("direct browser, Telegram session, bot changes, pagination, import and relo
 		await expect(page.getByText("คู่มือ 10", { exact: true })).toBeVisible();
 		await page.screenshot({ path: info.outputPath("library.png") });
 		expect(await attempt(launch)).toBe(401);
+		await DB.prepare(
+			"UPDATE bookmarks SET summary='ค้นในสรุป' WHERE id=11",
+		).run();
+		const search = page.getByRole("searchbox");
+		await search.fill("ในสรุป");
+		await expect(page.getByText("ไม่พบผลการค้นหา")).toBeVisible();
+		await expect(page.locator("article")).toHaveCount(0);
+		const summary = page.getByRole("checkbox", { name: "ค้นในสรุปด้วย" });
+		await expect(summary).not.toBeChecked();
+		await summary.check();
+		await expect(page.locator("article")).toHaveCount(1);
+		await expect(page.getByText("คู่มือ 10", { exact: true })).toBeVisible();
+		await page.screenshot({ path: info.outputPath("summary.png") });
+		await search.fill("");
+		await expect(summary).toHaveCount(0);
+		await expect(page.locator("article")).toHaveCount(10);
 		await page.getByText("คู่มือ 10", { exact: true }).click();
 		await page.getByRole("dialog").getByLabel("โน้ต").fill("แก้จากแอป");
+		const related = page.getByRole("region", { name: "รายการที่เกี่ยวข้อง" });
+		await expect(related.getByText("แท็กเดียวกัน #อ่าน")).toHaveCount(3);
+		await related.scrollIntoViewIfNeeded();
+		await page.screenshot({ path: info.outputPath("related.png") });
+		await expect(page.getByRole("dialog").getByLabel("โน้ต")).toHaveValue(
+			"แก้จากแอป",
+		);
 		await page.getByRole("button", { name: "บันทึก", exact: true }).click();
 		await expect(page.getByText("แก้จากแอป", { exact: true })).toBeVisible();
 		expect(

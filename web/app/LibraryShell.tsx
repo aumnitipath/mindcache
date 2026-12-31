@@ -33,6 +33,7 @@ function initialGrid() {
 export function LibraryShell() {
 	const [view, setView] = useState("library");
 	const [query, setQuery] = useState("");
+	const [summary, setSummary] = useState(false);
 	const [selected, setSelected] = useState<number[]>([]);
 	const [grid, setGrid] = useState(initialGrid);
 	const [sheet, setSheet] = useState<"navigation" | "add" | Row>();
@@ -60,6 +61,7 @@ export function LibraryShell() {
 	} = useLibraryData({
 		view,
 		query,
+		summary,
 		revision,
 		listActive: !secondary,
 		setSelected,
@@ -95,7 +97,10 @@ export function LibraryShell() {
 	}
 	function go(next: string, keepQuery = false) {
 		setView(next);
-		if (!keepQuery) setQuery("");
+		if (!keepQuery) {
+			setQuery("");
+			setSummary(false);
+		}
 		setSheet(undefined);
 		setError("");
 		resetPage();
@@ -208,6 +213,7 @@ export function LibraryShell() {
 								query={query}
 								onQuery={(value) => {
 									setQuery(value);
+									if (!value.trim()) setSummary(false);
 									resetPage();
 									scrollTop();
 								}}
@@ -224,6 +230,20 @@ export function LibraryShell() {
 				{!secondary && (
 					<div className="library-toolbar">
 						<h2>{query.trim() ? "ผลการค้นหา" : "ล่าสุด"}</h2>
+						{query.trim() && (
+							<label className="summary-search">
+								<input
+									type="checkbox"
+									checked={summary}
+									onChange={(event) => {
+										setSummary(event.target.checked);
+										resetPage();
+										scrollTop();
+									}}
+								/>
+								ค้นในสรุปด้วย
+							</label>
+						)}
 						<fieldset className="switch" aria-label="รูปแบบรายการ">
 							<button
 								type="button"

@@ -313,6 +313,20 @@ main {
 	gap: 12px;
 	margin-bottom: 10px;
 }
+.summary-search {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 44px;
+	font-size: 0.875rem;
+	color: var(--muted);
+	cursor: pointer;
+}
+.summary-search input {
+	width: 18px;
+	height: 18px;
+	accent-color: var(--accent);
+}
 .library-toolbar h2 {
 	flex: 1;
 	display: flex;
@@ -724,6 +738,32 @@ summary {
 	min-height: 44px;
 	padding-block: 10px;
 	cursor: pointer;
+}
+.related {
+	border-top: 1px solid var(--line);
+	padding-block: 16px 4px;
+	margin-top: 16px;
+}
+.related h3 {
+	font-weight: 650;
+	margin-bottom: 8px;
+}
+.related a,
+.related summary {
+	display: block;
+	padding: 10px 0;
+	color: var(--accent);
+}
+.related summary {
+	display: list-item;
+}
+.related small {
+	display: block;
+	color: var(--muted);
+	font-size: 0.875rem;
+}
+.related p {
+	white-space: pre-wrap;
 }
 input[type="file"]::file-selector-button {
 	color: var(--accent);

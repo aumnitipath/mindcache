@@ -7,12 +7,14 @@ type Page = { items: Row[]; nextCursor: string | null; hasMore: boolean };
 export function useLibraryData({
 	view,
 	query,
+	summary,
 	revision,
 	listActive,
 	setSelected,
 }: {
 	view: string;
 	query: string;
+	summary: boolean;
 	revision: number;
 	listActive: boolean;
 	setSelected: Dispatch<SetStateAction<number[]>>;
@@ -37,7 +39,7 @@ export function useLibraryData({
 			: undefined;
 	const waitingForInbox = view === "inbox" && !menuReady;
 	const folder = folders.find((f) => f.id === folderId);
-	const key = JSON.stringify([view, query, cursor, folderId]);
+	const key = JSON.stringify([view, query, summary, cursor, folderId]);
 	const current = result?.key === key ? result.page : undefined;
 	const loading = result?.key !== key || result.revision !== revision;
 	const listError = !loading && current === null;
@@ -80,6 +82,7 @@ export function useLibraryData({
 		if (!listActive || waitingForInbox) return;
 		let live = true;
 		const params = new URLSearchParams({ view, paged: "1", q: query });
+		if (summary) params.set("summary", "1");
 		if (cursor) params.set("cursor", cursor);
 		if (folderId) params.set("folder", String(folderId));
 		if (view.startsWith("tag:")) params.set("tag", view.slice(4));
@@ -116,6 +119,7 @@ export function useLibraryData({
 		waitingForInbox,
 		cursor,
 		query,
+		summary,
 		key,
 		revision,
 		setSelected,

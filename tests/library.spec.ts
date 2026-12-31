@@ -313,6 +313,8 @@ async function fixture(
 				}
 				return route.fulfill({ json: { updated: data.items.length } });
 			}
+			if (method === "GET" && /^\/api\/bookmarks\/\d+\/related$/.test(path))
+				return route.fulfill({ json: [] });
 			const bookmark = /^\/api\/bookmarks\/(\d+)(\/open)?$/.exec(path);
 			const row = rows.find((entry) => entry.id === Number(bookmark?.[1]));
 			if (row && method === "POST" && bookmark?.[2]) {
@@ -1296,4 +1298,43 @@ test("theme selection works for the current session if WebView blocks storage", 
 	await page.reload();
 	await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 	await expect(page.locator("article")).toHaveCount(10);
+});
+
+test("D2 related links and text preserve drafts and ignore unusable links", async ({
+	page,
+}) => {
+	const { unexpected, opens, patches } = await fixture(page);
+	await page.route("**/api/bookmarks/2/related", (route) =>
+		route.fulfill({
+			json: [
+				{ ...bookmarks[2], reason: "แท็กเดียวกัน #อ่าน" },
+				{ ...bookmarks[0], reason: "หมวดเดียวกัน Inbox" },
+				{
+					...bookmarks[3],
+					original_url: "javascript:void(0)",
+					reason: "หมวดเดียวกัน Inbox",
+				},
+			],
+		}),
+	);
+	await page
+		.getByRole("button", { name: bookmarks[1].title, exact: true })
+		.click();
+	const dialog = page.getByRole("dialog");
+	const note = dialog.getByLabel("โน้ต");
+	await note.fill("ร่างของฉัน");
+	const region = dialog.getByRole("region", { name: "รายการที่เกี่ยวข้อง" });
+	await expect(region.getByRole("link")).toHaveCount(1);
+	await region.locator("summary").click();
+	await expect(region.getByText(/ข้อความสมมติสำหรับทดสอบ/)).toBeVisible();
+	await region.getByRole("link").click();
+	await expect.poll(() => opens).toEqual([3]);
+	await expect(note).toHaveValue("ร่างของฉัน");
+	await page.keyboard.press("Escape");
+	await page
+		.getByRole("button", { name: bookmarks[0].title, exact: true })
+		.click();
+	await expect(region).toHaveCount(0);
+	expect(patches).toEqual([]);
+	expect(unexpected).toEqual([]);
 });
