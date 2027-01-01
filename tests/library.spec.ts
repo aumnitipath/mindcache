@@ -1399,3 +1399,71 @@ test("D3 opens safe links without marking read and removes stale suggestions on 
 	await expect(page.locator("article")).toHaveCount(10);
 	expect(unexpected).toEqual([]);
 });
+
+test("D4 · favorite refreshes only the list, stale searches are aborted and settings stays isolated", async ({
+	page,
+}) => {
+	const { startup, unexpected } = await fixture(page);
+	const requests = () => startup.filter((x) => x.startsWith("GET /api/"));
+	const card = page.locator("article").first();
+	await card.getByRole("button", { name: "สลับรายการโปรด" }).click();
+	await expect
+		.poll(() => requests().filter((x) => x === "GET /api/bookmarks").length)
+		.toBe(2);
+	expect(requests()).toHaveLength(4);
+	let release!: () => void;
+	const hold = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	await page.route("**/api/bookmarks?**", async (route) => {
+		if (new URL(route.request().url()).searchParams.get("q") !== "เก่า")
+			return route.fallback();
+		await hold;
+		return route.fulfill({
+			json: { items: [], hasMore: false, nextCursor: null },
+		});
+	});
+	const input = page.getByRole("searchbox");
+	const old = page.waitForRequest(
+		(r) => new URL(r.url()).searchParams.get("q") === "เก่า",
+	);
+	const aborted = page.waitForEvent(
+		"requestfailed",
+		(r) => new URL(r.url()).searchParams.get("q") === "เก่า",
+	);
+	await input.fill("เก่า");
+	await old;
+	await input.fill("คู่มือ");
+	await input.fill("คู่มือที่เก็บไว้อ่าน 10");
+	try {
+		await expect(page.locator("article")).toHaveCount(1);
+		await expect(card).toContainText("คู่มือที่เก็บไว้อ่าน 10");
+		await aborted;
+	} finally {
+		release();
+	}
+	const before = requests().length;
+	await page.getByRole("button", { name: "ตั้งค่า", exact: true }).first().click();
+	await expect(page.getByText(/สถานะการทำงาน/)).toBeVisible();
+	expect(requests().slice(before)).toEqual(["GET /api/settings"]);
+	expect(unexpected).toEqual([]);
+});
+
+test("D4 · failed tags leave the folder panel usable and retry only tags", async ({
+	page,
+}) => {
+	const { startup } = await fixture(page);
+	await page.route("**/api/tags", (r) => r.fulfill({ status: 500, json: {} }), {
+		times: 1,
+	});
+	await page.getByRole("button", { name: "โหลดใหม่" }).click();
+	await expect(page.getByText("โหลดแท็กไม่ได้")).toBeVisible({ timeout: 3000 });
+	await expect(page.locator("article")).toHaveCount(10);
+	await expect(
+		page.locator(".sidebar .nav-list button").filter({ hasText: "บทความ" }),
+	).toHaveCount(1);
+	const n = startup.length;
+	await page.getByRole("button", { name: "โหลดแท็กใหม่" }).click();
+	await expect(page.getByText("โหลดแท็กไม่ได้")).toBeHidden();
+	expect(startup.slice(n)).toEqual(["GET /api/tags"]);
+});

@@ -43,9 +43,6 @@ export function LibraryShell() {
 	const search = useRef<HTMLInputElement>(null);
 	const content = useRef<HTMLElement>(null);
 
-	const reload = () => refresh((count) => count + 1);
-	const { busy, error, setError, run, patch, undo, undoItems, dismissUndo } =
-		useBookmarkActions(reload);
 	const secondary = view === "stats" || view === "settings";
 	const {
 		rows,
@@ -53,7 +50,11 @@ export function LibraryShell() {
 		folders,
 		folder,
 		tags,
-		menuError,
+		byId,
+		folderError,
+		tagError,
+		refreshFolders,
+		refreshTags,
 		listError,
 		loading,
 		page,
@@ -68,6 +69,13 @@ export function LibraryShell() {
 		listActive: !secondary,
 		setSelected,
 	});
+	function reload(menu?: "folders" | "tags" | "all") {
+		refresh((count) => count + 1);
+		if (menu === "folders" || menu === "all") refreshFolders();
+		if (menu === "tags" || menu === "all") refreshTags();
+	}
+	const { busy, error, setError, run, patch, undo, undoItems, dismissUndo } =
+		useBookmarkActions(reload);
 	const title =
 		pages.find(([key]) => key === view)?.[1] ??
 		folder?.name ??
@@ -118,7 +126,7 @@ export function LibraryShell() {
 	}
 	function retry() {
 		setError("");
-		reload();
+		reload("all");
 	}
 	function openAdd() {
 		setError("");
@@ -134,9 +142,7 @@ export function LibraryShell() {
 		}
 	}
 	function folderPath(value: Folder): string {
-		const parent = folders.find(
-			(candidate) => candidate.id === value.parent_id,
-		);
+		const parent = value.parent_id ? byId.get(value.parent_id) : undefined;
 		return parent ? folderPath(parent) + " / " + value.name : value.name;
 	}
 
@@ -149,7 +155,7 @@ export function LibraryShell() {
 	));
 	// Retain the selected option's key while the menu is loading.
 	const editOptions =
-		editing && !folders.some((value) => value.id === editing.folder_id)
+		editing && !byId.has(editing.folder_id)
 			? [
 					<option key={editing.folder_id} value={editing.folder_id}>
 						{editing.folder}
@@ -170,7 +176,7 @@ export function LibraryShell() {
 				if (name)
 					void run(async () => {
 						await api("folders", "POST", { name, parent_id: folder?.id });
-					});
+					}, "folders");
 			}}
 			move={(id, destination) => {
 				const row = rows.find((item) => item.id === id);
@@ -274,11 +280,19 @@ export function LibraryShell() {
 						{error}
 					</p>
 				)}
-				{menuError && (
+				{folderError && (
 					<div className="feedback">
-						<p role="alert">โหลดเมนูไม่ได้</p>
-						<button type="button" onClick={retry}>
-							โหลดเมนูใหม่
+						<p role="alert">โหลดหมวดไม่ได้</p>
+						<button type="button" onClick={refreshFolders}>
+							โหลดหมวดใหม่
+						</button>
+					</div>
+				)}
+				{tagError && (
+					<div className="feedback">
+						<p role="alert">โหลดแท็กไม่ได้</p>
+						<button type="button" onClick={refreshTags}>
+							โหลดแท็กใหม่
 						</button>
 					</div>
 				)}
@@ -288,7 +302,11 @@ export function LibraryShell() {
 					</p>
 				)}
 				{secondary ? (
-					<SecondaryPage view={view} revision={revision} reload={reload} />
+					<SecondaryPage
+						view={view}
+						revision={revision}
+						reload={() => reload(view === "settings" ? "all" : undefined)}
+					/>
 				) : (
 					<>
 						{folder && (
@@ -304,7 +322,7 @@ export function LibraryShell() {
 												version: folder.version,
 												parent_id,
 											});
-										});
+										}, "folders");
 									}}
 								>
 									<option value="0">ระดับบนสุด</option>
@@ -323,7 +341,7 @@ export function LibraryShell() {
 						)}
 						<BookmarkList
 							loading={loading}
-							error={listError || (view === "inbox" && menuError && !folder)}
+							error={listError || (view === "inbox" && folderError && !folder)}
 							rows={rows}
 							hasFilters={hasFilters}
 							grid={grid}
@@ -347,7 +365,11 @@ export function LibraryShell() {
 								changePage(direction);
 								scrollTop();
 							}}
-							retry={retry}
+							retry={
+								view === "inbox" && folderError
+									? refreshFolders
+									: () => reload()
+							}
 							clearFilters={clearFilters}
 							onAdd={openAdd}
 						/>
@@ -398,7 +420,7 @@ export function LibraryShell() {
 					onClose={() => setSheet(undefined)}
 					onAdded={() => {
 						go("library");
-						reload();
+						reload("folders");
 						setNotice("บันทึกลิงก์แล้ว");
 					}}
 				/>
