@@ -61,7 +61,9 @@ ORDER BY j.due,j.rowid LIMIT 1) RETURNING *`,
 			else
 				state =
 					err instanceof Invalid ||
-					j.attempts >= maxJobAttempts ||
+					j.attempts === maxJobAttempts ||
+					// Closing a stopped job gets its own attempts, so the owner is told.
+					j.attempts >= 2 * maxJobAttempts ||
 					j.kind === "ai"
 						? "failed"
 						: "pending";

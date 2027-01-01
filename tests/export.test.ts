@@ -524,6 +524,54 @@ test("an export whose Worker always stops closes its run and notifies once", asy
 	);
 });
 
+test("a failed database call while closing a stopped export is retried", async () => {
+	const e = await fixture();
+	await seed(e, 1);
+	await job(e, "export:12", "export", { part: 1 }, 1).run();
+	await startExport(e, "export:12");
+	await sql(e, "UPDATE jobs SET attempts=3,lease=1").run();
+	let failures = 0;
+	const DB = new Proxy(e.DB, {
+		get(target, key) {
+			if (key === "batch")
+				return () => {
+					failures++;
+					throw Error("D1 unavailable");
+				};
+			const value = Reflect.get(target, key);
+			return typeof value === "function" ? value.bind(target) : value;
+		},
+	});
+	const sent: string[] = [];
+	const send: SendBot = async (text) => {
+		sent.push(text);
+	};
+	const now = Date.now() + 10000;
+	await drain({ ...e, DB }, send, now, 1);
+	assert.equal(failures, 1);
+	await drain(e, send, now + 3600000, 5);
+	await drain(e, send, now + 7200000, 5);
+	assert.deepEqual(sent, ["ชุดสำรองไม่สมบูรณ์ กรุณาส่งออกใหม่"]);
+	assert.equal(
+		await sql(e, "SELECT status FROM export_runs").first("status"),
+		"failed",
+	);
+
+	// A permanent failure still has an end.
+	await sql(
+		e,
+		"UPDATE jobs SET state='pending',attempts=3 WHERE kind='export'",
+	).run();
+	await sql(e, "UPDATE export_runs SET status='open'").run();
+	for (let n = 3; n < 13; n++)
+		await drain({ ...e, DB }, send, now + n * 3600000, 1);
+	assert.equal(failures, 4);
+	assert.equal(
+		await sql(e, "SELECT state FROM jobs WHERE kind='export'").first("state"),
+		"failed",
+	);
+});
+
 test("only exported bookmark fields invalidate a run", async () => {
 	const e = await fixture();
 	await seed(e, 11);
@@ -564,6 +612,26 @@ test("only exported bookmark fields invalidate a run", async () => {
 		await sql(e, `UPDATE bookmarks SET ${change} WHERE id=1`).run();
 		assert.equal(await revision(), last + 1, change);
 	}
+	const [exported] = (await backup(e, 2)).items;
+	assert.ok(exported.capture_source);
+	assert.deepEqual(
+		Object.keys(exported).sort(),
+		[
+			"capture_source",
+			"created_at",
+			"deleted_at",
+			"favorite",
+			"is_read",
+			"note",
+			"original_content",
+			"original_url",
+			"path",
+			"summary",
+			"tags",
+			"title",
+		],
+		"a new backup field also needs the revision trigger",
+	);
 	const last = Number(await revision());
 	await sql(e, "UPDATE bookmarks SET owner_id='456' WHERE id=1").run();
 	assert.equal(await revision(), last + 1);

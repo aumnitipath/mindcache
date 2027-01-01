@@ -1,6 +1,6 @@
 -- Link checks, versions and locks are not part of a backup. Only count changes
--- to exported columns, so background work cannot invalidate a running export.
-DROP TRIGGER revision_bookmarks_update;
+-- to exported columns, so those writes cannot invalidate a running export.
+DROP TRIGGER IF EXISTS revision_bookmarks_update;
 CREATE TRIGGER revision_bookmarks_update AFTER UPDATE ON bookmarks
 WHEN NEW.id IS NOT OLD.id OR NEW.owner_id IS NOT OLD.owner_id
  OR NEW.original_url IS NOT OLD.original_url
