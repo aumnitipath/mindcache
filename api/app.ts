@@ -1,3 +1,4 @@
+import { background } from "./jobs/background";
 import { Hono } from "hono";
 import { webhook } from "./integrations/telegram/bot";
 import { configured, type Env } from "./database/db";
@@ -29,6 +30,6 @@ app.post("/telegram/webhook", async (c) => {
 		return c.body(null, 400);
 	}
 	if (await webhook(e, data, telegram(e)))
-		c.executionCtx.waitUntil(drain(e).catch(() => {}));
+		c.executionCtx.waitUntil(background("webhook-drain", () => drain(e)));
 	return c.body(null, 204);
 });

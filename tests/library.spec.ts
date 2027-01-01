@@ -52,6 +52,7 @@ async function fixture(
 		sessionUnavailable: false,
 		listReady: undefined as Promise<void> | undefined,
 		newerTrash: false,
+		rediscovery: undefined as Row[] | undefined,
 	};
 	const items = rows
 		.slice(0, exportSize)
@@ -282,6 +283,10 @@ async function fixture(
 						url.searchParams.get("paged") === "1"
 							? {
 									items: current,
+									rediscovery:
+										url.searchParams.get("rediscovery") === "1"
+											? state.rediscovery
+											: undefined,
 									hasMore,
 									nextCursor: hasMore ? "next+10" : null,
 								}
@@ -313,6 +318,8 @@ async function fixture(
 				}
 				return route.fulfill({ json: { updated: data.items.length } });
 			}
+			if (method === "GET" && /^\/api\/bookmarks\/\d+\/related$/.test(path))
+				return route.fulfill({ json: [] });
 			const bookmark = /^\/api\/bookmarks\/(\d+)(\/open)?$/.exec(path);
 			const row = rows.find((entry) => entry.id === Number(bookmark?.[1]));
 			if (row && method === "POST" && bookmark?.[2]) {
@@ -1296,4 +1303,292 @@ test("theme selection works for the current session if WebView blocks storage", 
 	await page.reload();
 	await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 	await expect(page.locator("article")).toHaveCount(10);
+});
+
+test("D2 related links and text preserve drafts and ignore unusable links", async ({
+	page,
+}) => {
+	const { unexpected, opens, patches } = await fixture(page);
+	await page.route("**/api/bookmarks/2/related", (route) =>
+		route.fulfill({
+			json: [
+				{ ...bookmarks[2], reason: "แท็กเดียวกัน #อ่าน" },
+				{ ...bookmarks[0], reason: "หมวดเดียวกัน Inbox" },
+				{
+					...bookmarks[3],
+					original_url: "javascript:void(0)",
+					reason: "หมวดเดียวกัน Inbox",
+				},
+			],
+		}),
+	);
+	await page
+		.getByRole("button", { name: bookmarks[1].title, exact: true })
+		.click();
+	const dialog = page.getByRole("dialog");
+	const note = dialog.getByLabel("โน้ต");
+	await note.fill("ร่างของฉัน");
+	const region = dialog.getByRole("region", { name: "รายการที่เกี่ยวข้อง" });
+	await expect(region.getByRole("link")).toHaveCount(1);
+	await region.locator("summary").click();
+	await expect(region.getByText(/ข้อความสมมติสำหรับทดสอบ/)).toBeVisible();
+	await region.getByRole("link").click();
+	await expect.poll(() => opens).toEqual([3]);
+	await expect(note).toHaveValue("ร่างของฉัน");
+	await page.keyboard.press("Escape");
+	await page
+		.getByRole("button", { name: bookmarks[0].title, exact: true })
+		.click();
+	await expect(region).toHaveCount(0);
+	expect(patches).toEqual([]);
+	expect(unexpected).toEqual([]);
+});
+
+test("D3 opens safe links without marking read and removes stale suggestions on refresh", async ({
+	page,
+}, info) => {
+	await page.addInitScript(() =>
+		localStorage.setItem("mindcache-appearance", "telegram"),
+	);
+	const { state, opens, patches, unexpected } = await fixture(page);
+	state.rediscovery = [
+		{ ...bookmarks[10], title: "กำลังอ่านคู่มือเก็บข้อมูลภาษาไทย".repeat(6) },
+		{ ...bookmarks[9], original_url: "javascript:void(0)" },
+		{ ...bookmarks[8], title: "บทความจากคลัง" },
+	];
+	const refresh = page.getByRole("button", { name: "โหลดใหม่" });
+	await refresh.click();
+	const region = page.getByRole("region", { name: "กลับมาอ่าน" });
+	await expect(region.getByRole("link")).toHaveCount(2);
+	await expect(region.getByRole("link").first()).toHaveAttribute(
+		"href",
+		bookmarks[10].original_url,
+	);
+	await page.screenshot({ path: info.outputPath("rediscovery-light.png") });
+	await page.evaluate(() => window.dispatchEvent(new Event("messagetheme")));
+	await page.screenshot({ path: info.outputPath("rediscovery-dark.png") });
+	expect(
+		await region.evaluate(
+			(element) => element.scrollWidth <= element.clientWidth,
+		),
+	).toBe(true);
+	expect(opens).toEqual([]);
+	await region.getByRole("link").first().click();
+	await expect.poll(() => opens).toEqual([11]);
+	await page.evaluate(() => window.dispatchEvent(new Event("messageopened")));
+	await expect(page.locator("html")).toHaveAttribute(
+		"data-opened",
+		bookmarks[10].original_url,
+	);
+	expect(patches).toEqual([]);
+	let release!: () => void;
+	state.listReady = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	state.rediscovery = [];
+	const list = page.getByRole("region", { name: "บุ๊กมาร์ก" });
+	try {
+		await refresh.click();
+		await expect(list).toHaveAttribute("aria-busy", "true");
+		await expect(region).toHaveCount(0);
+	} finally {
+		release();
+	}
+	await expect(list).toHaveAttribute("aria-busy", "false");
+	await expect(region).toHaveCount(0);
+	await expect(page.locator("article")).toHaveCount(10);
+	expect(unexpected).toEqual([]);
+});
+
+test("D4 · favorite refreshes only the list, stale searches are aborted and settings stays isolated", async ({
+	page,
+}) => {
+	const { startup, unexpected } = await fixture(page);
+	const requests = () => startup.filter((x) => x.startsWith("GET /api/"));
+	const card = page.locator("article").first();
+	await card.getByRole("button", { name: "สลับรายการโปรด" }).click();
+	await expect
+		.poll(() => requests().filter((x) => x === "GET /api/bookmarks").length)
+		.toBe(2);
+	expect(requests()).toHaveLength(4);
+	let release!: () => void;
+	const hold = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	await page.route("**/api/bookmarks?**", async (route) => {
+		if (new URL(route.request().url()).searchParams.get("q") !== "เก่า")
+			return route.fallback();
+		await hold;
+		return route.fulfill({
+			json: { items: [], hasMore: false, nextCursor: null },
+		});
+	});
+	const input = page.getByRole("searchbox");
+	const old = page.waitForRequest(
+		(r) => new URL(r.url()).searchParams.get("q") === "เก่า",
+	);
+	const aborted = page.waitForEvent(
+		"requestfailed",
+		(r) => new URL(r.url()).searchParams.get("q") === "เก่า",
+	);
+	await input.fill("เก่า");
+	await old;
+	await input.fill("คู่มือ");
+	await input.fill("คู่มือที่เก็บไว้อ่าน 10");
+	try {
+		await expect(page.locator("article")).toHaveCount(1);
+		await expect(card).toContainText("คู่มือที่เก็บไว้อ่าน 10");
+		await aborted;
+	} finally {
+		release();
+	}
+	const before = requests().length;
+	await page.getByRole("button", { name: "ตั้งค่า", exact: true }).first().click();
+	await expect(page.getByText(/สถานะการทำงาน/)).toBeVisible();
+	expect(requests().slice(before)).toEqual(["GET /api/settings"]);
+	expect(unexpected).toEqual([]);
+});
+
+test("D4 · failed tags leave the folder panel usable and retry only tags", async ({
+	page,
+}) => {
+	const { startup } = await fixture(page);
+	await page.route("**/api/tags", (r) => r.fulfill({ status: 500, json: {} }), {
+		times: 1,
+	});
+	await page.getByRole("button", { name: "โหลดใหม่" }).click();
+	await expect(page.getByText("โหลดแท็กไม่ได้")).toBeVisible({ timeout: 3000 });
+	await expect(page.locator("article")).toHaveCount(10);
+	await expect(
+		page.locator(".sidebar .nav-list button").filter({ hasText: "บทความ" }),
+	).toHaveCount(1);
+	const n = startup.length;
+	await page.getByRole("button", { name: "โหลดแท็กใหม่" }).click();
+	await expect(page.getByText("โหลดแท็กไม่ได้")).toBeHidden();
+	expect(startup.slice(n)).toEqual(["GET /api/tags"]);
+});
+
+test("D4 · expired preview checks only the remaining batches and reload skips committed groups", async ({
+	page,
+}, info) => {
+	const { items, startup } = await fixture(page);
+	const data = Array.from({ length: 21 }, (_, id) => ({
+		...items[1],
+		original_url: "https://example.test/" + id,
+		note: "ก".repeat(1500),
+	}));
+	const file = {
+		name: "synthetic.json",
+		mimeType: "application/json",
+		buffer: Buffer.from(JSON.stringify({ version: 1, items: data })),
+	};
+	const saved = new Set<string>();
+	const calls: string[] = [];
+	let expire = true,
+		disconnect = true,
+		sessionExpired = false;
+	await page.route("**/api/import", async (route) => {
+		const request = route.request();
+		const { items, commit } = request.postDataJSON() as {
+			items: Item[];
+			commit: boolean;
+		};
+		const first = items[0].original_url.split("/").at(-1);
+		calls.push((commit ? "write" : "check") + first);
+		if (commit && first === "10" && expire) {
+			expire = false;
+			return route.fulfill({ status: 409, json: {} });
+		}
+		if (commit && first === "20" && disconnect) {
+			disconnect = false;
+			return route.abort();
+		}
+		if (sessionExpired) return route.fulfill({ status: 401, json: {} });
+		const fresh = items.filter((i) => !saved.has(i.original_url));
+		if (commit) for (const item of fresh) saved.add(item.original_url);
+		return route.fulfill({ json: { added: fresh.length } });
+	});
+	async function choose() {
+		await page
+			.getByRole("button", { name: "ตั้งค่า", exact: true })
+			.first()
+			.click();
+		await page.locator("input[type=file]").setInputFiles(file);
+	}
+	await choose();
+	const n = startup.length;
+	const confirm = page.getByRole("button", { name: "ยืนยันนำเข้า" });
+	await confirm.click();
+	await expect(page.getByText(/ตรวจส่วนที่เหลือใหม่แล้ว/)).toBeVisible({
+		timeout: 3000,
+	});
+	expect(calls).toEqual([
+		"check0",
+		"check10",
+		"check20",
+		"write0",
+		"write10",
+		"check10",
+		"check20",
+	]);
+	expect(saved.size).toBe(10);
+	await page.screenshot({ path: info.outputPath("import-confirm.png") });
+	await confirm.click();
+	await expect(page.getByText(/ดำเนินการไม่สำเร็จ/)).toBeVisible();
+	expect(saved.size).toBe(20);
+	expect(startup.slice(n)).not.toContain("GET /api/bookmarks");
+	sessionExpired = true;
+	await page.getByRole("button", { name: "ทำต่อ", exact: true }).click();
+	await expect(page.getByText(/เซสชันหมดอายุ/)).toBeVisible();
+	await expect(page.getByText(/เลือกไฟล์เดิม/)).toBeVisible();
+	await expect(page.locator("input[type=file]")).toHaveCount(0);
+	expect(saved.size).toBe(20);
+	await page.screenshot({ path: info.outputPath("import-expired.png") });
+	sessionExpired = false;
+	await page.reload();
+	await choose();
+	await expect(page.getByText(/ใหม่ 1 · ซ้ำ 20/)).toBeVisible();
+	expect(saved.size).toBe(20);
+	await confirm.click();
+	await expect(page.getByText("นำเข้าสำเร็จ")).toBeVisible();
+	expect(calls.slice(-4)).toEqual(["check0", "check10", "check20", "write20"]);
+	expect(saved.size).toBe(21);
+});
+
+test("D4 · oversized verified export offers each file for separate download", async ({
+	page,
+}, info) => {
+	const { items, manifest } = await fixture(page);
+	// Simulate a boundary between two verified server parts.
+	const extra =
+		16_000_001 -
+		Buffer.byteLength(
+			JSON.stringify({
+				version: 1,
+				items,
+				manifest: { ...manifest, padding: "" },
+			}),
+		);
+	Object.assign(manifest, {
+		padding: "ท".repeat(Math.floor(extra / 3)) + "x".repeat(extra % 3),
+	});
+	await page.getByRole("button", { name: "ตั้งค่า", exact: true }).first().click();
+	await page.getByRole("button", { name: "ส่งออก JSON" }).click();
+	await expect(page.getByText(/ดาวน์โหลดให้ครบ 2 ไฟล์/)).toBeVisible({
+		timeout: 15000,
+	});
+	await page.screenshot({ path: info.outputPath("split-export.png") });
+	const restored: Item[] = [];
+	for (const number of [1, 2]) {
+		const pending = page.waitForEvent("download");
+		await page
+			.getByRole("button", { name: `ดาวน์โหลดส่วนที่ ${number} จาก 2` })
+			.click();
+		const file = await pending;
+		expect(file.suggestedFilename()).toBe(`mindcache-${number}-of-2.json`);
+		const bytes = await readFile(await file.path());
+		expect(bytes.length).toBeLessThanOrEqual(16_000_000);
+		restored.push(...JSON.parse(bytes.toString()).items);
+	}
+	expect(restored).toEqual(items);
 });

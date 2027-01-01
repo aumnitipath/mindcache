@@ -22,10 +22,10 @@ export function permitted(raw: string, allow: string) {
 export async function limited(
 	body: ReadableStream<Uint8Array> | null,
 	max: number,
+	decoder = new TextDecoder(),
 ) {
 	valid(body);
-	const reader = body.getReader(),
-		decoder = new TextDecoder();
+	const reader = body.getReader();
 	let size = 0,
 		text = "";
 	for (;;) {

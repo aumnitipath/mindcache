@@ -387,3 +387,41 @@ test("database failure allows same webhook to retry, Telegram failure keeps save
 	await run();
 	assert.equal((await list(e, {})).length, 1);
 });
+
+test("D2 Telegram search keeps the ranked cursor inside its page context", async () => {
+	const { e, msg, click, buttons } = await chatFixture();
+	await save(e, 2, {
+		urls: Array.from({ length: 10 }, (_, n) => "https://example.test/" + n),
+		note: "อ่าน dev",
+		tags: [],
+		skipped: 0,
+	});
+	await msg(3, { text: "/search DEV" });
+	assert.equal(buttons()[0], "show:1:1");
+	const next = buttons().at(-1) ?? "";
+	assert.match(next, /^next:[^:]+$/);
+	await click(4, next);
+	assert.deepEqual(buttons(), ["show:2:1"]);
+});
+
+test("D2 an unexpired V1 search continues in original id order across the upgrade", async () => {
+	const { e, click, buttons } = await chatFixture();
+	await save(e, 2, {
+		urls: Array.from({ length: 10 }, (_, n) => "https://example.test/" + n),
+		note: "อ่าน dev",
+		tags: [],
+		skipped: 0,
+	});
+	await sql(
+		e,
+		"INSERT INTO settings(owner_id,conversation,ttl) VALUES(?,?,?)",
+		"123",
+		JSON.stringify({
+			ref: "oldsearch",
+			filter: { view: "search", q: "dev", page: 2 },
+		}),
+		Date.now() + 600000,
+	).run();
+	await click(3, "next:oldsearch");
+	assert.deepEqual(buttons(), ["show:1:1"]);
+});

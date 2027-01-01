@@ -1,18 +1,26 @@
+import { related } from "./modules/bookmarks/related";
 import { exportPage } from "./modules/bookmarks/export";
 import { bulk } from "./modules/bookmarks/bulk";
 import { api } from "./middleware/session";
 export { api };
 import { aiReport } from "./modules/ai/ai";
 import { backup } from "./modules/bookmarks/backup";
-import { edit, merge } from "./modules/bookmarks/writes";
+import { captureBookmark, edit, merge } from "./modules/bookmarks/writes";
 import { folders, addFolder, reparent } from "./modules/folders/tree";
-import { get, list, listPage, stats, tags } from "./modules/bookmarks/queries";
+import {
+	get,
+	list,
+	listPage,
+	rediscover,
+	stats,
+	tags,
+} from "./modules/bookmarks/queries";
 import { hash, owner, sql, all } from "./database/db";
 import { Invalid, positive, valid } from "../shared/validation";
 import { limited } from "./fetch";
-async function body(r: Request) {
+async function body(r: Request, decoder?: TextDecoder) {
 	try {
-		const input = JSON.parse(await limited(r.body, 131072));
+		const input = JSON.parse(await limited(r.body, 131072, decoder));
 		valid(input && typeof input === "object");
 		return input;
 	} catch {
@@ -23,7 +31,7 @@ api.delete("/session", async (c) => {
 	await sql(
 		c.env,
 		"UPDATE sessions SET bearer=NULL,proof=NULL WHERE bearer=?",
-		c.get("digest"),
+		c.get("session").digest,
 	).run();
 	c.header(
 		"Set-Cookie",
@@ -32,18 +40,51 @@ api.delete("/session", async (c) => {
 	return c.json({ ok: true });
 });
 api.get("/bookmarks", async (c) => {
-	const { q, view, folder, tag, page, paged, cursor } = c.req.query();
+	const { q, view, folder, tag, page, paged, cursor, summary, rediscovery } =
+		c.req.query();
+	valid(
+		rediscovery === undefined || rediscovery === "0" || rediscovery === "1",
+	);
+	valid(summary === undefined || summary === "0" || summary === "1");
 	const filters = {
 		q,
+		summary: summary === "1",
 		view,
 		folder: folder ? positive(Number(folder)) : undefined,
 		tag,
 	};
-	if (paged === "1")
-		return c.json(await listPage(c.env, { ...filters, cursor }));
+	if (paged === "1") {
+		const result = await listPage(c.env, { ...filters, cursor });
+		if (
+			rediscovery === "1" &&
+			(!view || view === "library") &&
+			!cursor &&
+			!q?.trim() &&
+			!tag &&
+			!folder &&
+			result.items.length
+		) {
+			// Optional suggestions must not prevent access to the library.
+			const items = await rediscover(c.env).catch(() => []);
+			return c.json({ ...result, rediscovery: items });
+		}
+		return c.json(result);
+	}
 	return c.json(
 		await list(c.env, { ...filters, page: positive(Number(page ?? 1)) }),
 	);
+});
+api.get("/bookmarks/:id/related", async (c) =>
+	c.json(await related(c.env, Number(c.req.param("id")))),
+);
+api.post("/bookmarks", async (c) => {
+	const result = await captureBookmark(
+		c.env,
+		await body(c.req.raw, new TextDecoder("utf-8", { fatal: true })),
+		c.get("session").digest,
+	);
+	if (!result) return c.body(null, 401);
+	return c.json(result, result.status === "added" ? 201 : 200);
 });
 api.post("/bookmarks/bulk", async (c) => {
 	const { items, patch } = await body(c.req.raw);
@@ -116,6 +157,8 @@ api.post("/import", async (c) => {
 		e = c.env;
 	valid(version === 1 && typeof commit === "boolean");
 	const digest = await hash(JSON.stringify(items));
+	const { expires } = c.get("session");
+	if (Date.now() >= expires) return c.body(null, 401);
 	if (commit)
 		valid(
 			await sql(
@@ -127,14 +170,18 @@ api.post("/import", async (c) => {
 			).first(),
 		);
 	const added = await merge(e, items, commit);
-	if (!commit)
+	if (!commit) {
+		// Leave half the remaining session for another preview and confirmation.
+		const now = Date.now();
+		if (now >= expires) return c.body(null, 401);
 		await sql(
 			e,
 			"INSERT OR REPLACE INTO previews VALUES(?,?,?)",
 			owner(e),
 			digest,
-			Date.now() + 1800000,
+			now + Math.floor((expires - now) / 2),
 		).run();
+	}
 	return c.json({ added });
 });
 api.get("/export", async (c) => {

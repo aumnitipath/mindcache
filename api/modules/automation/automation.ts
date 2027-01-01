@@ -11,7 +11,7 @@ import {
 	telegram,
 } from "../../integrations/telegram/transport";
 import { permitted, publicFetch } from "../../fetch";
-import { poll } from "./feeds";
+import { poll, partialFeed } from "./feeds";
 export { feedItems, ingest } from "./feeds";
 const day = 86400000,
 	step = 300000;
@@ -302,16 +302,31 @@ export async function automation(
 			return check(e, s, send);
 		case "/rss": {
 			if (key === "list") {
-				const rows = await all<{ id: number; url: string; name: string }>(
+				const rows = await all<{
+					id: number;
+					url: string;
+					name: string;
+					seeded: number;
+				}>(
 					e,
-					"SELECT f.id,f.url,d.name FROM feeds f JOIN folders d ON d.id=f.folder_id WHERE f.owner_id=? LIMIT 10 OFFSET ?",
+					"SELECT f.id,f.url,d.name,f.seeded FROM feeds f JOIN folders d ON d.id=f.folder_id AND d.owner_id=f.owner_id WHERE f.owner_id=? LIMIT 10 OFFSET ?",
 					o,
 					(positive(Number(value) || 1) - 1) * 10,
 				);
 				return send(
-					rows
-						.map((x) => x.id + " " + new URL(x.url).hostname + " · " + x.name)
-						.join("\n") || "ไม่มีฟีด",
+					rows.length
+						? rows
+								.map(
+									(x) =>
+										x.id +
+										" " +
+										new URL(x.url).hostname +
+										" · " +
+										x.name +
+										(x.seeded === partialFeed ? " · อ่านได้บางส่วน" : ""),
+								)
+								.join("\n") + "\nตรวจไม่เกิน 20 ลิงก์แรกต่อฟีด อาจพลาดรายการเก่ากว่านั้น"
+						: "ไม่มีฟีด",
 				);
 			}
 			if (key === "remove") {
@@ -394,6 +409,14 @@ async function occurrence(
 ) {
 	const o = owner(e),
 		k = o + ":" + key;
+	if (
+		!(await sql(
+			e,
+			"SELECT 1 FROM settings WHERE owner_id=? AND automation=1",
+			o,
+		).first())
+	)
+		return;
 	const lock = await sql(
 		e,
 		`INSERT INTO delivery_log(occurrence,owner_id,status,updated,lease,attempts) VALUES(?,?,'working',?,?,1)
@@ -483,10 +506,13 @@ export async function cron(e: Env, send = telegram(e), now = Date.now()) {
 	if (!s.automation) return;
 	await sql(
 		e,
-		"UPDATE bookmarks SET deleted_at=?,expire_at=NULL,version=version+1 WHERE id IN (SELECT id FROM bookmarks WHERE owner_id=? AND expire_at<=? ORDER BY expire_at LIMIT 20)",
+		`UPDATE bookmarks SET deleted_at=?,expire_at=NULL,version=version+1
+			WHERE id IN (SELECT id FROM bookmarks WHERE owner_id=? AND expire_at<=? ORDER BY expire_at LIMIT 20)
+			AND EXISTS (SELECT 1 FROM settings WHERE owner_id=? AND automation=1)`,
 		now,
 		o,
 		now,
+		o,
 	).run();
 	const rows = await all<{
 		id: number;
@@ -559,15 +585,20 @@ export async function cron(e: Env, send = telegram(e), now = Date.now()) {
 			now,
 			send,
 			async () => {
-				const count = await poll(e, f.id);
+				const { count, partial, changed } = await poll(e, f.id, f.due);
+				if (partial && changed)
+					return {
+						text: `RSS อ่านได้บางส่วน ตรวจเฉพาะ 20 ลิงก์แรก อาจมีรายการตกหล่น · เพิ่ม ${count} รายการ ดู /rss list`,
+					};
 				return count ? { text: "RSS เพิ่ม " + count + " รายการ ดู /list" } : null;
 			},
 			sql(
 				e,
-				"UPDATE feeds SET due=? WHERE id=? AND due=?",
+				"UPDATE feeds SET due=? WHERE id=? AND due=? AND owner_id=?",
 				now + 3600000,
 				f.id,
 				f.due,
+				o,
 			),
 		);
 	await sql(

@@ -21,6 +21,10 @@ export type Row = {
 	link_status?: string | null;
 };
 
+type Preview = Pick<Row, "id" | "title" | "original_url" | "original_content">;
+export type Related = Preview & { reason: string };
+export type Rediscovery = Preview & Pick<Row, "created_at">;
+
 export type Folder = {
 	id: number;
 	parent_id: number | null;
@@ -79,7 +83,7 @@ export function normalize(i: Item) {
 		...i,
 		title:
 			str(i.title, 250) ||
-			(i.original_url ? url(i.original_url).hostname : "ข้อความ"),
+			(i.original_url ? url(i.original_url).hostname.slice(0, 250) : "ข้อความ"),
 		note: str(i.note, 1500),
 		summary: str(i.summary ?? "", 250),
 		tags: cleanTags(i.tags),

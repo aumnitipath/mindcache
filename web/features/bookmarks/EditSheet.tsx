@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Trash2 } from "lucide-react";
+import { RelatedBookmarks } from "./RelatedBookmarks";
 import { Sheet } from "../../components/Sheet";
 import { cleanTags, type Patch, type Row } from "../../../shared/bookmarks";
 
@@ -120,6 +121,7 @@ export function EditSheet({
 					</label>
 					{editing.link_status && <p>ตรวจลิงก์ · {editing.link_status}</p>}
 					{editing.summary && <p>จากข้อมูลหน้าเว็บ · {editing.summary}</p>}
+					{editing.deleted_at === null && <RelatedBookmarks id={editing.id} />}
 				</div>
 				{(error || validation) && (
 					<p className="sheet-error" role="alert">

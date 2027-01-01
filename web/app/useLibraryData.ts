@@ -1,27 +1,67 @@
-import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
-import type { Folder, Row } from "../../shared/bookmarks";
+import {
+	useMemo,
+	useEffect,
+	useState,
+	type Dispatch,
+	type SetStateAction,
+} from "react";
+import type { Folder, Rediscovery, Row } from "../../shared/bookmarks";
 import { api } from "../services/client";
 
-type Page = { items: Row[]; nextCursor: string | null; hasMore: boolean };
+type Page = {
+	items: Row[];
+	nextCursor: string | null;
+	hasMore: boolean;
+	rediscovery?: Rediscovery[];
+};
+
+function useMenu<T>(path: "folders" | "tags") {
+	const [values, setValues] = useState<T[]>();
+	const [error, setError] = useState(false);
+	const [revision, refresh] = useState(0);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a mutation or retry invalidates only this menu.
+	useEffect(() => {
+		let live = true;
+		const controller = new AbortController();
+		setError(false);
+		api<T[]>(path, "GET", undefined, controller.signal)
+			.then((rows) => {
+				if (live) setValues(rows);
+			})
+			.catch(() => {
+				if (live) setError(true);
+			});
+		return () => {
+			live = false;
+			controller.abort();
+		};
+	}, [path, revision]);
+	return { values, error, reload: () => refresh((n) => n + 1) };
+}
 
 export function useLibraryData({
 	view,
 	query,
+	summary,
 	revision,
 	listActive,
 	setSelected,
 }: {
 	view: string;
 	query: string;
+	summary: boolean;
 	revision: number;
 	listActive: boolean;
 	setSelected: Dispatch<SetStateAction<number[]>>;
 }) {
 	const [cursors, setCursors] = useState<string[]>([]);
-	const [folders, setFolders] = useState<Folder[]>([]);
-	const [tags, setTags] = useState<string[]>([]);
-	const [menuError, setMenuError] = useState(false);
-	const [menuReady, setMenuReady] = useState(false);
+	const folderMenu = useMenu<Folder>("folders");
+	const tagMenu = useMenu<{ name: string }>("tags");
+	const folders = folderMenu.values ?? [];
+	const byId = useMemo(
+		() => new Map(folderMenu.values?.map((f) => [f.id, f])),
+		[folderMenu.values],
+	);
 	const [result, setResult] = useState<{
 		key: string;
 		revision: number;
@@ -35,9 +75,9 @@ export function useLibraryData({
 		: view === "inbox"
 			? folders.find((f) => f.name === "Inbox" && !f.parent_id)?.id
 			: undefined;
-	const waitingForInbox = view === "inbox" && !menuReady;
-	const folder = folders.find((f) => f.id === folderId);
-	const key = JSON.stringify([view, query, cursor, folderId]);
+	const waitingForInbox = view === "inbox" && !folderMenu.values;
+	const folder = folderId ? byId.get(folderId) : undefined;
+	const key = JSON.stringify([view, query, summary, cursor, folderId]);
 	const current = result?.key === key ? result.page : undefined;
 	const loading = result?.key !== key || result.revision !== revision;
 	const listError = !loading && current === null;
@@ -57,29 +97,14 @@ export function useLibraryData({
 		setSelected([]);
 	}
 
-	// biome-ignore lint/correctness/useExhaustiveDependencies: revision requests fresh menu data after mutations or manual refresh.
-	useEffect(() => {
-		let live = true;
-		setMenuError(false);
-		Promise.all([api<Folder[]>("folders"), api<{ name: string }[]>("tags")])
-			.then(([values, tagRows]) => {
-				if (!live) return;
-				setFolders(values);
-				setTags(tagRows.map((tag) => tag.name));
-				setMenuReady(true);
-			})
-			.catch(() => {
-				if (live) setMenuError(true);
-			});
-		return () => {
-			live = false;
-		};
-	}, [revision]);
-
 	useEffect(() => {
 		if (!listActive || waitingForInbox) return;
 		let live = true;
+		const controller = new AbortController();
 		const params = new URLSearchParams({ view, paged: "1", q: query });
+		if (view === "library" && !query.trim() && !cursor)
+			params.set("rediscovery", "1");
+		if (summary) params.set("summary", "1");
 		if (cursor) params.set("cursor", cursor);
 		if (folderId) params.set("folder", String(folderId));
 		if (view.startsWith("tag:")) params.set("tag", view.slice(4));
@@ -89,7 +114,12 @@ export function useLibraryData({
 					const page =
 						view === "inbox" && !folderId
 							? { items: [], hasMore: false, nextCursor: null }
-							: await api<Page>("bookmarks?" + params);
+							: await api<Page>(
+									"bookmarks?" + params,
+									"GET",
+									undefined,
+									controller.signal,
+								);
 					if (!live) return;
 					if (!page.items.length && cursor) {
 						setCursors((values) => values.slice(0, -1));
@@ -108,6 +138,7 @@ export function useLibraryData({
 		return () => {
 			live = false;
 			clearTimeout(timer);
+			controller.abort();
 		};
 	}, [
 		listActive,
@@ -116,17 +147,23 @@ export function useLibraryData({
 		waitingForInbox,
 		cursor,
 		query,
+		summary,
 		key,
 		revision,
 		setSelected,
 	]);
 	return {
+		rediscovery: loading ? [] : (current?.rediscovery ?? []),
 		rows: listError ? [] : (current?.items ?? []),
 		listError,
 		folders,
 		folder,
-		tags,
-		menuError,
+		byId,
+		tags: tagMenu.values?.map((row) => row.name) ?? [],
+		folderError: folderMenu.error,
+		tagError: tagMenu.error,
+		refreshFolders: folderMenu.reload,
+		refreshTags: tagMenu.reload,
 		loading,
 		page: cursors.length + 1,
 		hasMore: !!nextCursor,
