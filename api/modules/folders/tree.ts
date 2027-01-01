@@ -7,6 +7,25 @@ export const folders = (e: Env) =>
 		"SELECT id,name,parent_id,version FROM folders WHERE owner_id=? ORDER BY name",
 		owner(e),
 	);
+// A hashtag cannot contain a space, so #fm_2027 also matches "FM 2027".
+// The first matching tag wins, and top-level folders win over nested ones.
+export const folderByTag = (e: Env, tags: string[]) =>
+	sql(
+		e,
+		`SELECT f.id FROM json_each(?) t JOIN folders f ON f.owner_id=? AND replace(f.name,' ','_')=t.value COLLATE NOCASE
+ORDER BY t.key,f.parent_id IS NOT NULL,f.id LIMIT 1`,
+		JSON.stringify(tags),
+		owner(e),
+	).first<number>("id");
+// Folders that received a bookmark most recently come first.
+export const recentFolders = (e: Env, except: number) =>
+	all<Pick<Folder, "id" | "name">>(
+		e,
+		`SELECT f.id,f.name FROM folders f WHERE f.owner_id=? AND f.id<>?
+ORDER BY (SELECT b.id FROM bookmarks b WHERE b.owner_id=f.owner_id AND b.folder_id=f.id ORDER BY b.id DESC LIMIT 1) DESC,f.name LIMIT 6`,
+		owner(e),
+		except,
+	);
 export async function ensureFolder(e: Env, path: string[]) {
 	valid(path.length > 0 && path.length <= 12);
 	let parent: number | null = null;

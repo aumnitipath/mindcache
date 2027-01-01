@@ -14,7 +14,7 @@ import {
 } from "../../../shared/bookmarks";
 
 import { projection, type Stored, decode, get } from "./queries";
-import { ensureFolder } from "../folders/tree";
+import { ensureFolder, folderByTag } from "../folders/tree";
 function tagStatements(e: Env, stamp: string, names: string[]) {
 	const encoded = JSON.stringify(cleanTags(names));
 	return [
@@ -126,6 +126,14 @@ AND EXISTS(SELECT 1 FROM processed_updates WHERE update_id=? AND nonce=?)`,
 				nonce,
 			),
 		);
+	// A hashtag is a folder choice only for links and text sent by the owner.
+	// Imports and the Mini App already carry a folder. One message shares its tags.
+	const tagged = items[0]?.tags ?? [];
+	const chosen =
+		folderId ??
+		((entry.kind === "telegram" || entry.kind === "shortcut") && tagged.length
+			? await folderByTag(e, tagged)
+			: null);
 	const indices: { write: number; read: number }[] = [];
 	const paths = new Map<string, number>();
 	for (const item of items) {
@@ -143,8 +151,8 @@ AND EXISTS(SELECT 1 FROM processed_updates WHERE update_id=? AND nonce=?)`,
 		const gateArgs = [...writeArgs];
 		let folderSql = "?";
 		let folderArgs: (string | number)[];
-		if (folderId !== undefined) {
-			folderArgs = [folderId];
+		if (chosen !== null) {
+			folderArgs = [chosen];
 		} else if (entry.kind === "shortcut" || capture) {
 			// A duplicate must not create an unused Inbox.
 			if (capture) {
@@ -180,8 +188,8 @@ AND EXISTS(SELECT 1 FROM processed_updates WHERE update_id=? AND nonce=?)`,
 		batch.push(
 			sql(
 				e,
-				`INSERT INTO bookmarks(owner_id,original_url,canonical_url,title,note,folder_id,favorite,is_read,created_at,deleted_at,summary,stamp,source${folderId ? ",folder_locked" : ""})
-SELECT ?,?,?,?,?,${folderSql},?,?,?,?,?,?,?${folderId ? ",1" : ""} WHERE ${gate} AND (? IS NULL OR EXISTS(SELECT 1 FROM processed_updates WHERE update_id=? AND nonce=?))
+				`INSERT INTO bookmarks(owner_id,original_url,canonical_url,title,note,folder_id,favorite,is_read,created_at,deleted_at,summary,stamp,source${chosen ? ",folder_locked" : ""})
+SELECT ?,?,?,?,?,${folderSql},?,?,?,?,?,?,?${chosen ? ",1" : ""} WHERE ${gate} AND (? IS NULL OR EXISTS(SELECT 1 FROM processed_updates WHERE update_id=? AND nonce=?))
 ON CONFLICT(owner_id,canonical_url) DO NOTHING`,
 				o,
 				i.original_url,
