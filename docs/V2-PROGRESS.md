@@ -12,7 +12,7 @@
 | ตรวจในสำเนาแยกที่ไม่มี `.dev.vars` | ผล |
 | --- | --- |
 | `pnpm check` | 159/159 เพิ่มจาก 138 |
-| `pnpm build` | ผ่านแบบ dry-run, Worker gzip 89.33 KiB |
+| `pnpm build` | ผ่านแบบ dry-run, Worker gzip 89.39 KiB |
 | `pnpm test:e2e` | 66/66 desktop และ mobile |
 | release guards | 6/6 |
 | `wrangler d1 migrations apply --local` | 0001–0007 ผ่าน รอบสองไม่มีรายการค้าง |
