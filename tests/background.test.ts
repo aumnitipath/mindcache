@@ -4,6 +4,7 @@ import { fixture } from "./db";
 import { job, sql } from "../api/database/db";
 import worker from "../api/index";
 import { automation, cron } from "../api/modules/automation/automation";
+import { feedItems, partialFeed, poll } from "../api/modules/automation/feeds";
 import { Delivery } from "../api/integrations/telegram/transport";
 import { list, listPage } from "../api/modules/bookmarks/queries";
 import { backup } from "../api/modules/bookmarks/backup";
@@ -264,6 +265,64 @@ test("automation off between reading settings and expiring a bookmark preserves 
 		expire_at: null,
 		version: 2,
 	});
+});
+
+test("prefixed Atom retains new entries, partial status and ETag across 304", async (t) => {
+	const atom = (count: number, prefix: string) =>
+		'<feed xmlns="http://www.w3.org/2005/Atom" xmlns:atom="http://www.w3.org/2005/Atom">' +
+		Array.from({ length: count }, (_, i) => {
+			const id = count - i;
+			return `<${prefix}entry><${prefix}id>id-${id}</${prefix}id><${prefix}title>ข่าว ${id}</${prefix}title><${prefix}link href="https://good.com/${id}"/></${prefix}entry>`;
+		}).join("") +
+		"</feed>";
+	for (const count of [19, 20, 21]) {
+		const entries = feedItems(atom(count, "atom:"));
+		assert.deepEqual(entries, feedItems(atom(count, "")));
+		assert.equal(entries.length, Math.min(count, 20));
+	}
+	const e = await fixture();
+	const now = Date.now();
+	e.FETCH_ALLOWLIST = "good.com";
+	await automation(
+		e,
+		"/rss",
+		"add https://good.com/rss Inbox",
+		async () => {},
+		now,
+	);
+	const headers: (string | null)[] = [];
+	t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+		if (url.startsWith("https://cloudflare-dns.com/"))
+			return Response.json({
+				Status: 0,
+				Answer: [{ type: 1, data: "1.1.1.1" }],
+			});
+		assert.equal(url, "https://good.com/rss");
+		headers.push(new Headers(init.headers).get("If-None-Match"));
+		if (headers.length === 3) return new Response(null, { status: 304 });
+		const count = headers.length === 1 ? 19 : 21;
+		return new Response(atom(count, "atom:"), {
+			headers: { "Content-Type": "application/atom+xml", etag: `"v${count}"` },
+		});
+	});
+	assert.equal((await poll(e, 1, now)).count, 0);
+	const next = await poll(e, 1, now);
+	assert.equal(next.count, 2);
+	assert.equal(next.partial, true);
+	assert.equal((await poll(e, 1, now)).changed, false);
+	assert.deepEqual(headers, [null, '"v19"', '"v21"']);
+	assert.deepEqual(await sql(e, "SELECT seeded,etag FROM feeds").first(), {
+		seeded: partialFeed,
+		etag: '"v21"',
+	});
+	assert.equal(
+		await sql(e, "SELECT count(*) n FROM feed_items").first("n"),
+		21,
+	);
+	assert.deepEqual(
+		(await sql(e, "SELECT title FROM bookmarks ORDER BY title").all()).results,
+		[{ title: "ข่าว 20" }, { title: "ข่าว 21" }],
+	);
 });
 
 test("a 21st link after 20 known links reports partial once across repeated 200 and 304", async (t) => {

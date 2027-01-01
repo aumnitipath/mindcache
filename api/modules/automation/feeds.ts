@@ -6,6 +6,7 @@ import type { Item } from "../../../shared/bookmarks";
 import { canonical, url } from "../../../shared/url";
 import { publicFetch } from "../../fetch";
 type Entry = { guid: string; title: string; link: string };
+const localName = (name: string) => name.slice(name.lastIndexOf(":") + 1);
 function parseFeed(xml: string) {
 	let partial = false;
 	valid(xml.length <= 131072 && !/<!DOCTYPE|<!ENTITY/i.test(xml));
@@ -20,7 +21,7 @@ function parseFeed(xml: string) {
 	});
 	parser.on("opentag", (node) => {
 		valid(++depth <= 32);
-		field = node.name.split(":").at(-1) ?? "";
+		field = localName(node.name);
 		if (depth === 1) root = field;
 		if (["item", "entry"].includes(field))
 			item = { guid: "", title: "", link: "" };
@@ -43,7 +44,7 @@ function parseFeed(xml: string) {
 	parser.on("closetag", (node) => {
 		depth--;
 		field = "";
-		if (["entry", "item"].includes(node.name) && item) {
+		if (item && ["entry", "item"].includes(localName(node.name))) {
 			item.link = item.link.trim();
 			try {
 				canonical(item.link);
