@@ -315,18 +315,23 @@ async function handle(
 	);
 	for (const { row, added } of saved) {
 		const status = added ? "บันทึกแล้ว" : "มีอยู่แล้ว";
-		try {
-			await card(send, row, status);
-		} catch (err) {
-			if (!(err instanceof Delivery) || err.message !== "rejected") throw err;
-			// The bookmark is saved, so confirm it without the card that was refused.
-			await send(status + " · #" + row.id + " เปิดดูได้ใน Mini App");
-		}
+		const plain = status + " · #" + row.id + " เปิดดูได้ใน Mini App";
+		// The bookmark is saved, so a refused card is confirmed in plain text and
+		// never hides the next link. Rate limits and unknown results still stop.
+		await card(send, row, status)
+			.catch((err) => {
+				onlyRejected(err);
+				return send(plain);
+			})
+			.catch(onlyRejected);
 	}
 	if (saved.length && p.skipped)
 		await send("ข้าม " + p.skipped + " ลิงก์ เกิน 5 รายการ");
 	if (saved.length && p.rejected)
 		await send("ข้าม " + p.rejected + " ลิงก์ที่รูปแบบไม่ถูกต้อง");
+}
+function onlyRejected(err: unknown) {
+	if (!(err instanceof Delivery) || err.message !== "rejected") throw err;
 }
 export async function webhook(e: Env, u: Update, send: SendBot) {
 	const q = u?.callback_query,

@@ -490,6 +490,27 @@ test("one rejected card does not hide the other links saved by the same message"
 	assert.deepEqual(keys(calls[1]), []);
 });
 
+test("a rejected confirmation still lets the next link through, but 429 stops", async (t) => {
+	for (const [status, expected] of [
+		[400, ["#1", "#1", "#2"]],
+		[429, ["#1", "#1"]],
+	] as const) {
+		const results = [400, status];
+		const { calls, message } = await bot(t, () => {
+			const error_code = results.shift();
+			return error_code
+				? Response.json({ ok: false, error_code }, { status: error_code })
+				: Response.json({ ok: true });
+		});
+		await message(1, "https://example.com/a https://example.com/b");
+		assert.deepEqual(
+			calls.map((c) => c.body.text?.match(/#\d+/)?.[0]),
+			expected,
+		);
+		t.mock.restoreAll();
+	}
+});
+
 test("URL buttons check the host as Telegram receives it", async (t) => {
 	for (const [raw, linked] of [
 		["https://example.com:8080/a", true],
