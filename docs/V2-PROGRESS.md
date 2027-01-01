@@ -11,7 +11,7 @@
 
 | ตรวจในสำเนาแยกที่ไม่มี `.dev.vars` | ผล |
 | --- | --- |
-| `pnpm check` | 157/157 เพิ่มจาก 138 |
+| `pnpm check` | 159/159 เพิ่มจาก 138 |
 | `pnpm build` | ผ่านแบบ dry-run, Worker gzip 89.33 KiB |
 | `pnpm test:e2e` | 66/66 desktop และ mobile |
 | release guards | 6/6 |
@@ -24,6 +24,8 @@
 
 - แก้แล้วใน `238343f` และ `2a07dc2`: ข้อความ `/export` ที่ไม่ได้บอกว่าการเพิ่มลิงก์ทำให้รอบล้ม, การตรวจ host หลังแปลงแทน URL ดิบ และรอบ export ที่ค้างเงียบเมื่อ D1 ล้มตอนปิดงาน
 - รับเป็นข้อจำกัด: งาน AI ที่เจ้าของกดเองแล้ว Worker หยุดครบสามครั้งจะปิดโดยไม่มีคำตอบ และฟีดเดิมที่มีลิงก์ `%` นอก UTF-8 อาจนำเข้ารายการเก่านั้นหนึ่งครั้งหลังอัปเกรด ไม่เกิน 20 รายการต่อฟีด ทั้งสองส่วนปิดเป็นค่าเริ่มต้น
+- **ตรวจรอบสองที่ `d727b4e`:** ข้อที่แก้รอบแรกปิดแล้ว แต่พบงานที่ค้างก่อนอัปเกรดราว 3.6 วันขึ้นไปยังบล็อกคิว เพราะเวลารอคำนวณเกินค่าที่ D1 รับ และข้อความยืนยันสำรองที่ถูกปฏิเสธทำให้ลิงก์ที่เหลือเงียบ แก้ทั้งสองข้อแล้วพร้อมเทสต์
+- รับเป็นข้อจำกัดเพิ่ม: งานเก่าที่ถูกหยิบตั้งแต่ 5 ครั้งก่อนอัปเกรดมีโอกาสปิดครั้งเดียว ถ้า D1 ล้มตอนนั้นจะไม่มีการแจ้ง และถ้า Telegram ตอบ 5xx ทั้งที่ส่งการ์ดไปแล้ว เจ้าของอาจเห็นการยืนยันซ้ำ
 - มีมาก่อน ยังไม่แก้: ถ้า D1 ล้มตอนปิดรอบในความพยายามครั้งที่สามของงาน export ที่ไม่ได้ถูก Worker หยุด รอบยังค้างจนหมดอายุ 24 ชั่วโมงโดยไม่แจ้ง
 
 ยังไม่ได้ตรวจ CI, Telegram จริง และ CPU จริง ไม่มีการ push, deploy หรือเปลี่ยนฐานจริง
@@ -36,7 +38,7 @@
 - Close jobs whose Worker stopped three times instead of reclaiming them forever, and report a stopped export once
 - Add migration 0007 so only exported bookmark columns invalidate a running export. Adding bookmarks or editing exported fields still restarts it. Apply it separately through the approved migration workflow
 - Accept URLs whose percent encoding is not UTF-8 without changing existing bookmark keys
-- Local checks: 157/157 tests, build dry-run and 66/66 Playwright cases. Hosted CI and real Telegram are not verified
+- Local checks: 159/159 tests, build dry-run and 66/66 Playwright cases. Hosted CI and real Telegram are not verified
 
 
 ## Phase D4 · ประสิทธิภาพและงานเบื้องหลัง
