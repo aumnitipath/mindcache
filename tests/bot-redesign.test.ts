@@ -4,6 +4,7 @@ import { webhook } from "../api/integrations/telegram/bot";
 import { card } from "../api/integrations/telegram/card";
 import {
 	button,
+	canLink,
 	telegram,
 	type Button,
 	type SendBot,
@@ -439,9 +440,10 @@ test("URL redaction preserves dotted titles, code paths and numeric fractions in
 });
 
 // Telegram rejects the whole message when a URL button has a dotless host.
+// It sees the raw text, not the host that URL would normalize.
 function rejectDotlessButtons(call: Call) {
 	const rejected = keys(call).some(
-		(b) => b.url && !new URL(b.url).hostname.includes("."),
+		(b) => b.url && !b.url.split("/")[2].includes("."),
 	);
 	return rejected
 		? Response.json(
@@ -482,8 +484,35 @@ test("one rejected card does not hide the other links saved by the same message"
 	await message(1, "https://example.com/a https://example.com/b");
 	assert.deepEqual(
 		calls.map((c) => c.body.text?.match(/#\d+/)?.[0]),
-		["#1", "#2"],
+		["#1", "#1", "#2"],
 	);
+	assert.match(calls[1].body.text ?? "", /^บันทึกแล้ว · #1/);
+	assert.deepEqual(keys(calls[1]), []);
+});
+
+test("URL buttons check the host as Telegram receives it", async (t) => {
+	for (const [raw, linked] of [
+		["https://example.com:8080/a", true],
+		["http://127.0.0.1/a", true],
+		["http://[::1]:8080/a", true],
+		["http://nas:8080/a.b", false],
+		["http://nas?next=a.b", false],
+		["http://nas./a", false],
+		["http://2130706433/a", false],
+		["http://example%2Ecom/a", false],
+		["http://nas。local/a", false],
+	] as const)
+		assert.equal(canLink(raw), linked, raw);
+	const { calls, message } = await bot(t, rejectDotlessButtons);
+	await message(1, "http://2130706433/a");
+	assert.equal(calls.length, 1);
+	assert.match(calls[0].body.text ?? "", /^บันทึกแล้ว · #1/);
+});
+
+test("the export reply warns about every change that restarts it", async (t) => {
+	const { calls, message } = await bot(t);
+	await message(1, "/export");
+	assert.match(calls[0].body.text ?? "", /เพิ่มหรือแก้.*Mini App/);
 });
 
 test("the weekly digest opens a dotless link through its card instead of failing", async (t) => {

@@ -240,7 +240,7 @@ async function handle(
 		case "/export":
 			await job(e, "export:" + u.update_id, "export", { part: 1 }).run();
 			return send(
-				"กำลังจัดไฟล์ JSON และ CSV คลังใหญ่อาจใช้หลายชั่วโมง และต้องส่งออกใหม่ถ้าแก้รายการระหว่างนี้ หากต้องการไฟล์ทันที เปิด Mini App แล้วเลือกส่งออก JSON ในตั้งค่า",
+				"กำลังจัดไฟล์ JSON และ CSV คลังใหญ่อาจใช้หลายชั่วโมง และต้องส่งออกใหม่ถ้าเพิ่มหรือแก้รายการระหว่างนี้ หากต้องการไฟล์ทันที เปิด Mini App แล้วเลือกส่งออก JSON ในตั้งค่า",
 			);
 		case "/remind":
 		case "/reminders":
@@ -314,11 +314,13 @@ async function handle(
 		state && pending?.action ? state : undefined,
 	);
 	for (const { row, added } of saved) {
+		const status = added ? "บันทึกแล้ว" : "มีอยู่แล้ว";
 		try {
-			await card(send, row, added ? "บันทึกแล้ว" : "มีอยู่แล้ว");
+			await card(send, row, status);
 		} catch (err) {
-			// Everything is already saved, so one rejected card must not hide the rest.
 			if (!(err instanceof Delivery) || err.message !== "rejected") throw err;
+			// The bookmark is saved, so confirm it without the card that was refused.
+			await send(status + " · #" + row.id + " เปิดดูได้ใน Mini App");
 		}
 	}
 	if (saved.length && p.skipped)
