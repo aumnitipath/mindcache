@@ -75,11 +75,11 @@ Bot, Mini App quick capture, Shortcut, JSON/HTML import and RSS feeds all end in
 
 ### Jobs and Telegram delivery
 
-`jobs` is a D1 table used as a queue. `drain()` in `api/jobs/queue.ts` claims work with a lease, runs at most 3 jobs after a webhook and 1 per cron tick, and retries up to 3 attempts. Telegram sends cannot be rolled back, so a send with no known outcome becomes `unknown` and is not retried. Keep that distinction when touching `Delivery` errors in `api/integrations/telegram/transport.ts`.
+`jobs` is a D1 table used as a queue. `drain()` in `api/jobs/queue.ts` claims work with a lease, runs at most 3 jobs after a webhook and 1 per cron tick, and retries up to 3 attempts. A claim beyond that means the Worker died mid-job, so the job is closed as `failed` without running. Telegram sends cannot be rolled back, so a send with no known outcome becomes `unknown` and is not retried. Keep that distinction when touching `Delivery` errors in `api/integrations/telegram/transport.ts`.
 
 Webhook updates are claimed in `processed_updates`. Saves and edit replies finalize that claim in the same batch as the data, so a redelivered update cannot be applied twice.
 
-Triggers bump `library_revision` on every bookmark, folder or tag change. An export run is tied to one revision and is rejected if the library changes midway.
+Triggers bump `library_revision` on folder, tag and exported bookmark-column changes (`migrations/0007_export_revision.sql`). A new column in the backup must be added to that trigger. An export run is tied to one revision and is rejected if the library changes midway.
 
 ### Optional features are off by default
 

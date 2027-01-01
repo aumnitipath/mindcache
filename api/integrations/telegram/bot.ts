@@ -239,7 +239,9 @@ async function handle(
 		}
 		case "/export":
 			await job(e, "export:" + u.update_id, "export", { part: 1 }).run();
-			return send("กำลังจัดไฟล์ JSON และ CSV");
+			return send(
+				"กำลังจัดไฟล์ JSON และ CSV คลังใหญ่อาจใช้หลายชั่วโมง และต้องส่งออกใหม่ถ้าเพิ่มหรือแก้รายการระหว่างนี้ หากต้องการไฟล์ทันที เปิด Mini App แล้วเลือกส่งออก JSON ในตั้งค่า",
+			);
 		case "/remind":
 		case "/reminders":
 		case "/digest":
@@ -311,12 +313,25 @@ async function handle(
 		lease,
 		state && pending?.action ? state : undefined,
 	);
-	for (const { row, added } of saved)
-		await card(send, row, added ? "บันทึกแล้ว" : "มีอยู่แล้ว");
+	for (const { row, added } of saved) {
+		const status = added ? "บันทึกแล้ว" : "มีอยู่แล้ว";
+		const plain = status + " · #" + row.id + " เปิดดูได้ใน Mini App";
+		// The bookmark is saved, so a refused card is confirmed in plain text and
+		// never hides the next link. Rate limits and unknown results still stop.
+		await card(send, row, status)
+			.catch((err) => {
+				onlyRejected(err);
+				return send(plain);
+			})
+			.catch(onlyRejected);
+	}
 	if (saved.length && p.skipped)
 		await send("ข้าม " + p.skipped + " ลิงก์ เกิน 5 รายการ");
 	if (saved.length && p.rejected)
 		await send("ข้าม " + p.rejected + " ลิงก์ที่รูปแบบไม่ถูกต้อง");
+}
+function onlyRejected(err: unknown) {
+	if (!(err instanceof Delivery) || err.message !== "rejected") throw err;
 }
 export async function webhook(e: Env, u: Update, send: SendBot) {
 	const q = u?.callback_query,

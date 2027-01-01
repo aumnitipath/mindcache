@@ -4,10 +4,12 @@ import { webhook } from "../api/integrations/telegram/bot";
 import { card } from "../api/integrations/telegram/card";
 import {
 	button,
+	canLink,
 	telegram,
 	type Button,
 	type SendBot,
 } from "../api/integrations/telegram/transport";
+import { cron } from "../api/modules/automation/automation";
 import { get } from "../api/modules/bookmarks/queries";
 import { edit, merge } from "../api/modules/bookmarks/writes";
 import type { Row } from "../shared/bookmarks";
@@ -436,3 +438,132 @@ test("URL redaction preserves dotted titles, code paths and numeric fractions in
 	assert.ok(calls.at(-1)?.body.text?.includes(title));
 	assert.ok(calls.at(-1)?.body.text?.includes(note));
 });
+
+// Telegram rejects the whole message when a URL button has a dotless host.
+// It sees the raw text, not the host that URL would normalize.
+function rejectDotlessButtons(call: Call) {
+	const rejected = keys(call).some(
+		(b) => b.url && !b.url.split("/")[2].includes("."),
+	);
+	return rejected
+		? Response.json(
+				{ ok: false, error_code: 400, description: "Bad Request" },
+				{ status: 400 },
+			)
+		: Response.json({ ok: true });
+}
+
+test("a dotless host is confirmed without a URL button and keeps its card usable", async (t) => {
+	const { e, calls, message, click } = await bot(t, rejectDotlessButtons);
+	await message(1, "http://localhost:3000/a https://example.com/b");
+	assert.deepEqual(
+		calls.map((c) => [
+			c.body.text?.split("\n")[1],
+			keys(c).find((b) => b.url)?.url,
+		]),
+		[
+			["localhost", undefined],
+			["example.com", "https://example.com/b"],
+		],
+	);
+	assert.equal((await get(e, 1)).original_url, "http://localhost:3000/a");
+	await click(2, "show:1:1");
+	assert.deepEqual(
+		keys(calls.at(-1)).map((b) => b.callback_data),
+		["fav:1:1", "read:1:1", "more:1:1"],
+	);
+});
+
+test("one rejected card does not hide the other links saved by the same message", async (t) => {
+	let sends = 0;
+	const { calls, message } = await bot(t, () =>
+		sends++
+			? Response.json({ ok: true })
+			: Response.json({ ok: false, error_code: 400 }, { status: 400 }),
+	);
+	await message(1, "https://example.com/a https://example.com/b");
+	assert.deepEqual(
+		calls.map((c) => c.body.text?.match(/#\d+/)?.[0]),
+		["#1", "#1", "#2"],
+	);
+	assert.match(calls[1].body.text ?? "", /^บันทึกแล้ว · #1/);
+	assert.deepEqual(keys(calls[1]), []);
+});
+
+test("a rejected confirmation still lets the next link through, but 429 stops", async (t) => {
+	for (const [status, expected] of [
+		[400, ["#1", "#1", "#2"]],
+		[429, ["#1", "#1"]],
+	] as const) {
+		const results = [400, status];
+		const { calls, message } = await bot(t, () => {
+			const error_code = results.shift();
+			return error_code
+				? Response.json({ ok: false, error_code }, { status: error_code })
+				: Response.json({ ok: true });
+		});
+		await message(1, "https://example.com/a https://example.com/b");
+		assert.deepEqual(
+			calls.map((c) => c.body.text?.match(/#\d+/)?.[0]),
+			expected,
+		);
+		t.mock.restoreAll();
+	}
+});
+
+test("URL buttons check the host as Telegram receives it", async (t) => {
+	for (const [raw, linked] of [
+		["https://example.com:8080/a", true],
+		["http://127.0.0.1/a", true],
+		["http://[::1]:8080/a", true],
+		["http://nas:8080/a.b", false],
+		["http://nas?next=a.b", false],
+		["http://nas./a", false],
+		["http://2130706433/a", false],
+		["http://example%2Ecom/a", false],
+		["http://nas。local/a", false],
+	] as const)
+		assert.equal(canLink(raw), linked, raw);
+	const { calls, message } = await bot(t, rejectDotlessButtons);
+	await message(1, "http://2130706433/a");
+	assert.equal(calls.length, 1);
+	assert.match(calls[0].body.text ?? "", /^บันทึกแล้ว · #1/);
+});
+
+test("the export reply warns about every change that restarts it", async (t) => {
+	const { calls, message } = await bot(t);
+	await message(1, "/export");
+	assert.match(calls[0].body.text ?? "", /เพิ่มหรือแก้.*Mini App/);
+});
+
+test("the weekly digest opens a dotless link through its card instead of failing", async (t) => {
+	const { e, calls, message } = await bot(t, rejectDotlessButtons);
+	await message(1, "http://nas/a https://example.com/b");
+	const due = Date.now();
+	await sql(e, "UPDATE bookmarks SET created_at=1").run();
+	await sql(
+		e,
+		"INSERT INTO settings(owner_id,digest_due) VALUES('123',?)",
+		due,
+	).run();
+	await cron(e, telegram(e), due);
+	assert.deepEqual(
+		keys(calls.at(-1)).map((b) => b.url ?? b.callback_data),
+		["show:1:1", "https://example.com/b"],
+	);
+	assert.equal(
+		await sql(e, "SELECT status FROM delivery_log").first("status"),
+		"sent",
+	);
+});
+
+for (const [reason, response] of [
+	["429", () => Response.json({ ok: false, error_code: 429 }, { status: 429 })],
+	["an unknown result", () => Promise.reject(Error("timeout"))],
+] as const)
+	test("saving several links stops sending cards after " + reason, async (t) => {
+		const { e, calls, message } = await bot(t, response);
+		await message(1, "https://example.com/a https://example.com/b");
+		assert.equal(calls.length, 1);
+		assert.equal(await sql(e, "SELECT count(*) n FROM bookmarks").first("n"), 2);
+	});

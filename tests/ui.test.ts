@@ -9,3 +9,13 @@ test("inert Chrome import keeps paths and rejects unsafe or duplicate URLs", () 
 	assert.equal(p.invalid, 1);
 	assert.equal(p.duplicates, 1);
 });
+test("Chrome import keeps links whose percent encoding is not UTF-8", () => {
+	const p = readImport(
+		'<DL><DT><A HREF="https://a.com/50%-off">A</A><DT><A HREF="https://a.com/%A1%D2">B</A></DL>',
+	);
+	assert.equal(p.invalid, 0);
+	assert.deepEqual(
+		p.items.map((i) => i.original_url),
+		["https://a.com/50%-off", "https://a.com/%A1%D2"],
+	);
+});

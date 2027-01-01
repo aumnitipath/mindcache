@@ -2,12 +2,36 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { fixture } from "./db";
 import { parse } from "../api/url";
-import { canonical } from "../shared/url";
+import { canonical, sensitive } from "../shared/url";
 import { save, edit, merge } from "../api/modules/bookmarks/writes";
 import { list } from "../api/modules/bookmarks/queries";
 import { backup } from "../api/modules/bookmarks/backup";
 import { webhook } from "../api/integrations/telegram/bot";
-import { publicFetch } from "../api/fetch";
+import { permitted, publicFetch } from "../api/fetch";
+// %A1%D2 is Thai text in TIS-620, still used in the URLs of older Thai sites.
+const undecodable = [
+	"https://example.com/100%",
+	"https://example.com/50%-off",
+	"https://example.com/%A1%D2%C3",
+	"https://example.com/?%A1=1",
+];
+test("URLs with percent signs outside UTF-8 keep their exact identity", () => {
+	for (const raw of undecodable) {
+		assert.equal(canonical(raw), raw);
+		const parsed = parse({ text: raw });
+		assert.deepEqual([parsed.urls, parsed.rejected], [[raw], 0]);
+	}
+	assert.equal(
+		canonical("https://EXAMPLE.com/%A1?utm_source=x&%A1=1&%75tm_medium=y"),
+		"https://example.com/%A1?%A1=1",
+	);
+});
+test("an undecodable byte cannot hide a sensitive path from the fetch policy", () => {
+	assert.equal(permitted("https://a.com/50%-off", "a.com").hostname, "a.com");
+	for (const path of ["/%A1/%74oken/x", "/%A1%2Ftoken/x", "/%/%2Fprivate%2Fx"])
+		assert.equal(sensitive(new URL("https://a.com" + path)), true, path);
+	assert.throws(() => permitted("https://a.com/%A1/%74oken/x", "a.com"));
+});
 test("canonical and caption UTF16", () => {
 	assert.equal(
 		canonical("HTTPS://EXAMPLE.com:443/A?z=3&utm_x=a&a=2&a=1#B"),

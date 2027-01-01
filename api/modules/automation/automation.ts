@@ -6,6 +6,7 @@ import { ensureFolder } from "../folders/tree";
 import { get } from "../bookmarks/queries";
 import {
 	button as btn,
+	canLink,
 	Delivery,
 	type SendBot,
 	telegram,
@@ -391,7 +392,7 @@ async function digest(e: Env, due: number) {
 		keys: old.map((b) => [
 			{
 				text: b.title.slice(0, 50),
-				...(b.original_url
+				...(b.original_url && canLink(b.original_url)
 					? { url: b.original_url }
 					: { callback_data: "show:" + b.id + ":" + b.version }),
 			},

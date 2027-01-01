@@ -10,10 +10,11 @@ import {
 	cleanupExports,
 	exportPage,
 	type ExportPage,
+	startExport,
 } from "../api/modules/bookmarks/export";
 import { backup, csv } from "../api/modules/bookmarks/backup";
 import { merge } from "../api/modules/bookmarks/writes";
-import { fixture } from "./db";
+import { fixture, migrate, migrations } from "./db";
 
 const item = (id: number): Item => ({
 	original_url: "https://fixture.example/" + id,
@@ -441,5 +442,322 @@ test("changing the library during manifest delivery prevents completion", async 
 	assert.equal(
 		await sql(e, "SELECT count(payload) n FROM export_parts").first("n"),
 		0,
+	);
+});
+
+// A Worker stopped by the platform runs neither catch nor the final update.
+async function claimAndStop(e: Env, now: number) {
+	let queries = 0;
+	const DB = new Proxy(e.DB, {
+		get(target, key) {
+			if (queries) throw Error("Worker stopped");
+			if (key !== "prepare") return Reflect.get(target, key);
+			return (statement: string) => {
+				queries++;
+				return target.prepare(statement);
+			};
+		},
+	});
+	await assert.rejects(
+		drain({ ...e, DB }, async () => {}, now, 1),
+		/Worker stopped/,
+	);
+}
+
+test("a job whose Worker always stops fails after three attempts and frees the queue", async () => {
+	const e = await fixture();
+	await job(e, "stuck", "export_notice", {}, 1).run();
+	await job(e, "next", "export_notice", {}, 2).run();
+	let now = Date.now();
+	for (let n = 0; n < 3; n++) {
+		await claimAndStop(e, now);
+		now += 300000;
+	}
+	const sent: string[] = [];
+	const send: SendBot = async (text) => {
+		sent.push(text);
+	};
+	await drain(e, send, now, 1);
+	assert.equal(sent.length, 0);
+	await drain(e, send, now, 1);
+	assert.equal(sent.length, 1);
+	assert.deepEqual(
+		(await sql(e, "SELECT job_key,state FROM jobs ORDER BY due").all()).results,
+		[
+			{ job_key: "next", state: "done" },
+			{ job_key: "stuck", state: "failed" },
+		],
+	);
+});
+
+test("jobs reclaimed for days before an upgrade are closed and free the queue", async () => {
+	const e = await fixture();
+	// The old queue reclaimed a stopped job every five minutes without a limit.
+	for (const kind of ["metadata", "ai", "document", "export", "export_notice"])
+		await job(e, "old:" + kind, kind, { id: 1, part: 1 }, 1).run();
+	await sql(e, "UPDATE jobs SET attempts=1100,lease=1").run();
+	await job(e, "next", "export_notice", {}, 2).run();
+	const sent: string[] = [];
+	await drain(
+		e,
+		async (text) => {
+			sent.push(text);
+		},
+		Date.now() + 10000,
+		20,
+	);
+	assert.deepEqual(
+		(
+			await sql(
+				e,
+				"SELECT state,count(*) n FROM jobs WHERE job_key LIKE 'old:%' GROUP BY state",
+			).all()
+		).results,
+		[{ state: "failed", n: 5 }],
+	);
+	assert.equal(
+		await sql(e, "SELECT state FROM jobs WHERE job_key='next'").first("state"),
+		"done",
+	);
+	// One notice for the stopped document, one for the export, and the next job.
+	assert.equal(sent.length, 3);
+});
+
+test("an export whose Worker always stops closes its run and notifies once", async () => {
+	const e = await fixture();
+	await seed(e, 11);
+	await job(e, "export:6", "export", { part: 1 }, 1).run();
+	let now = Date.now() + 10000;
+	const sent: string[] = [];
+	const send: SendBot = async (text, _keys, _callback, file) => {
+		sent.push(file ? "file" : text);
+	};
+	await drain(e, send, now, 3);
+	assert.deepEqual(sent, ["file", "file"]);
+	for (let n = 0; n < 3; n++) {
+		await claimAndStop(e, now);
+		now += 300000;
+	}
+	await drain(e, send, now, 5);
+	await drain(e, send, now + 300000, 5);
+	assert.deepEqual(sent.slice(2), ["ชุดสำรองไม่สมบูรณ์ กรุณาส่งออกใหม่"]);
+	assert.equal(
+		await sql(e, "SELECT status FROM export_runs").first("status"),
+		"failed",
+	);
+	assert.equal(
+		await sql(e, "SELECT count(payload) n FROM export_parts").first("n"),
+		0,
+	);
+	assert.equal(
+		await sql(e, "SELECT count(*) n FROM jobs WHERE state='pending'").first(
+			"n",
+		),
+		0,
+	);
+});
+
+test("a failed database call while closing a stopped export is retried", async () => {
+	const e = await fixture();
+	await seed(e, 1);
+	await job(e, "export:12", "export", { part: 1 }, 1).run();
+	await startExport(e, "export:12");
+	await sql(e, "UPDATE jobs SET attempts=3,lease=1").run();
+	let failures = 0;
+	const DB = new Proxy(e.DB, {
+		get(target, key) {
+			if (key === "batch")
+				return () => {
+					failures++;
+					throw Error("D1 unavailable");
+				};
+			const value = Reflect.get(target, key);
+			return typeof value === "function" ? value.bind(target) : value;
+		},
+	});
+	const sent: string[] = [];
+	const send: SendBot = async (text) => {
+		sent.push(text);
+	};
+	const now = Date.now() + 10000;
+	await drain({ ...e, DB }, send, now, 1);
+	assert.equal(failures, 1);
+	await drain(e, send, now + 3600000, 5);
+	await drain(e, send, now + 7200000, 5);
+	assert.deepEqual(sent, ["ชุดสำรองไม่สมบูรณ์ กรุณาส่งออกใหม่"]);
+	assert.equal(
+		await sql(e, "SELECT status FROM export_runs").first("status"),
+		"failed",
+	);
+
+	// A permanent failure still has an end.
+	await sql(
+		e,
+		"UPDATE jobs SET state='pending',attempts=3 WHERE kind='export'",
+	).run();
+	await sql(e, "UPDATE export_runs SET status='open'").run();
+	for (let n = 3; n < 13; n++)
+		await drain({ ...e, DB }, send, now + n * 3600000, 1);
+	assert.equal(failures, 4);
+	assert.equal(
+		await sql(e, "SELECT state FROM jobs WHERE kind='export'").first("state"),
+		"failed",
+	);
+});
+
+test("only exported bookmark fields invalidate a run", async () => {
+	const e = await fixture();
+	await seed(e, 11);
+	const revision = () =>
+		sql(e, "SELECT rev FROM library_revision WHERE owner_id='123'").first<number>(
+			"rev",
+		);
+	const before = await revision();
+	for (const change of [
+		"misses=1,link_status='ปกติ'",
+		"expire_at=9",
+		"public_title='เว็บ',description='คำอธิบาย'",
+		"version=version+1,stamp=stamp||'x'",
+		"title_locked=1-title_locked,folder_locked=1-folder_locked",
+		"title=title",
+	])
+		await sql(e, `UPDATE bookmarks SET ${change} WHERE id=1`).run();
+	assert.equal(await revision(), before);
+
+	const other = await sql(
+		e,
+		"INSERT INTO folders(owner_id,name) VALUES('123','ปลายทาง') RETURNING id",
+	).first<number>("id");
+	for (const change of [
+		"original_url='https://fixture.example/new'",
+		"capture_source='ios_shortcut'",
+		"original_content='ข้อความ'",
+		"title='ใหม่'",
+		"note='ใหม่'",
+		"folder_id=" + other,
+		"favorite=1-favorite",
+		"is_read=1-is_read",
+		"created_at=created_at+1",
+		"deleted_at=iif(deleted_at IS NULL,5,NULL)",
+		"summary=NULL",
+	]) {
+		const last = Number(await revision());
+		await sql(e, `UPDATE bookmarks SET ${change} WHERE id=1`).run();
+		assert.equal(await revision(), last + 1, change);
+	}
+	const [exported] = (await backup(e, 2)).items;
+	assert.ok(exported.capture_source);
+	assert.deepEqual(
+		Object.keys(exported).sort(),
+		[
+			"capture_source",
+			"created_at",
+			"deleted_at",
+			"favorite",
+			"is_read",
+			"note",
+			"original_content",
+			"original_url",
+			"path",
+			"summary",
+			"tags",
+			"title",
+		],
+		"a new backup field also needs the revision trigger",
+	);
+	const last = Number(await revision());
+	await sql(e, "UPDATE bookmarks SET owner_id='456' WHERE id=1").run();
+	assert.equal(await revision(), last + 1);
+	assert.equal(
+		await sql(
+			e,
+			"SELECT rev FROM library_revision WHERE owner_id='456'",
+		).first("rev"),
+		1,
+	);
+});
+
+test("a link check during a bot export still delivers the complete backup", async () => {
+	const e = await fixture();
+	await seed(e, 11);
+	await job(e, "export:8", "export", { part: 1 }).run();
+	const now = Date.now() + 10000;
+	const files: string[] = [];
+	const send: SendBot = async (text, _keys, _callback, file) => {
+		files.push(file ?? text);
+	};
+	await drain(e, send, now, 1);
+	await sql(e, "UPDATE bookmarks SET misses=1,link_status='ไม่พบครั้งแรก'").run();
+	await drain(e, send, now, 20);
+	assert.equal(files.length, 5);
+	assert.match(files[4], /manifest\.txt$/);
+	assert.equal(
+		await sql(e, "SELECT status FROM export_runs").first("status"),
+		"complete",
+	);
+});
+
+test("a Worker stopped after completing a run does not report a false failure", async () => {
+	const e = await fixture();
+	await seed(e, 1);
+	await job(e, "export:9", "export", { part: 1 }).run();
+	const now = Date.now() + 10000;
+	const sent: string[] = [];
+	const send: SendBot = async (text, _keys, _callback, file) => {
+		sent.push(file ? "file" : text);
+	};
+	await drain(e, send, now, 20);
+	await sql(
+		e,
+		"UPDATE jobs SET state='pending',attempts=3,lease=1 WHERE job_key LIKE '%.finalize'",
+	).run();
+	await drain(e, send, now + 300000, 5);
+	assert.deepEqual(sent, ["file", "file", "file"]);
+	assert.equal(
+		await sql(e, "SELECT status FROM export_runs").first("status"),
+		"complete",
+	);
+});
+
+test("an export stopped before its first schedule still closes the run it opened", async () => {
+	const e = await fixture();
+	await seed(e, 1);
+	await job(e, "export:11", "export", { part: 1 }, 1).run();
+	await startExport(e, "export:11");
+	await sql(e, "UPDATE jobs SET attempts=3,lease=1").run();
+	const sent: string[] = [];
+	await drain(
+		e,
+		async (text) => {
+			sent.push(text);
+		},
+		Date.now() + 10000,
+		5,
+	);
+	assert.deepEqual(sent, ["ชุดสำรองไม่สมบูรณ์ กรุณาส่งออกใหม่"]);
+	assert.equal(
+		await sql(e, "SELECT status FROM export_runs").first("status"),
+		"failed",
+	);
+});
+
+test("upgrading from 0006 keeps rows, the revision and a run that is already open", async () => {
+	const e = await fixture(6);
+	await seed(e, 11);
+	const first = await exportPage(e);
+	const read = async () => [
+		(await sql(e, "SELECT * FROM bookmarks ORDER BY id").all()).results,
+		(await sql(e, "SELECT * FROM library_revision").all()).results,
+		(await sql(e, "SELECT * FROM export_runs").all()).results,
+	];
+	const before = await read();
+	await migrate(e.DB, migrations.slice(6));
+	assert.deepEqual(await read(), before);
+	await sql(e, "UPDATE bookmarks SET misses=1").run();
+	const last = await exportPage(e, first.run, 2);
+	assert.equal(last.manifest?.items, 11);
+	assert.deepEqual(
+		(await sql(e, "PRAGMA foreign_key_check").all()).results,
+		[],
 	);
 });

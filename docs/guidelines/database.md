@@ -18,6 +18,7 @@
 | [0004](../../migrations/0004_shortcut.sql) | shortcut_tokens เก็บ hash, scope, อายุและการถอนสิทธิ์ เพิ่ม capture_source และ original_content ใน bookmarks | shortcut_active เฉพาะ revoked_at IS NULL |
 | [0005](../../migrations/0005_export.sql) | library_revision เพิ่มตาม trigger เมื่อแก้ bookmarks, folders, tags, bookmark_tags ส่วน export_runs เก็บรอบและสถานะ export_parts เก็บ checksum และ payload ระหว่างรอส่ง | export_expiry, export_bookmarks บน bookmarks(owner_id,id DESC) รวมถังขยะ, PK ตาม owner และ run |
 | [0006](../../migrations/0006_state.sql) | bookmarks เพิ่ม title_locked และ folder_locked พร้อม backfill แถว manual/ai และ trigger รองรับการเขียนจาก Worker เดิม ส่วน bot_contexts แยก page, consent และ suggestion | context_expiry |
+| [0007](../../migrations/0007_export_revision.sql) | แทน trigger revision_bookmarks_update ให้เพิ่ม library_revision เฉพาะเมื่อคอลัมน์ในไฟล์สำรอง, id หรือ owner_id เปลี่ยนจริง ไม่แก้ตารางหรือแถวเดิม | ไม่มี |
 
 เส้นแสดง FK ที่ประกาศจริง ตารางอื่นผูกด้วยเงื่อนไขในโค้ด ไม่มี FK ไปตารางผู้ใช้
 
@@ -45,13 +46,13 @@ D4 ใช้ค่าเดิมของ feeds.seeded ที่ 0 เมื่
 
 จัด statement ที่ต้องสำเร็จพร้อมกันใน DB.batch เดียว ความผิดพลาด SQL ย้อนชุดนั้นได้ แต่ UPDATE ที่ไม่พบแถวอาจสำเร็จโดยไม่แก้ข้อมูล ต้องผูกเงื่อนไข statement ถัดไปด้วย การอ่านก่อน batch และการส่ง Telegram อยู่คนละขอบเขต
 
-เพิ่มไฟล์ NNNN_description.sql เลขถัดไป ให้โค้ดเดิมอ่านข้อมูลใหม่ได้ ใช้ค่าเริ่มต้นที่รักษาแถวเดิม ทดสอบฐานว่างและอัปเกรดสำเนา local พร้อมซ้อม [กู้คืน](../RESTORE.md) แยกฐาน JSON รายการไม่ครอบคลุม session คิวและประวัติงบ
+เพิ่มไฟล์ NNNN_description.sql เลขถัดไป ให้โค้ดเดิมอ่านข้อมูลใหม่ได้ ถ้าเพิ่มคอลัมน์ bookmarks เข้าไฟล์สำรอง ต้องเพิ่มใน trigger revision_bookmarks_update ด้วย ใช้ค่าเริ่มต้นที่รักษาแถวเดิม ทดสอบฐานว่างและอัปเกรดสำเนา local พร้อมซ้อม [กู้คืน](../RESTORE.md) แยกฐาน JSON รายการไม่ครอบคลุม session คิวและประวัติงบ
 
 ## ข้อเสนอแนะ
 
 ### การอัปเกรด V2
 
-ใช้ 0005 แล้ว 0006 ต่อจาก Shortcut ตรวจ [การซ้อมอัปเกรด](../../tests/upgrade.test.ts) ก่อนใช้งาน แถว rule ยังรับข้อมูลเว็บได้จนเจ้าของแก้ชื่อหรือหมวดเอง เมื่อจบงานให้ล้าง payload ที่เป็นข้อมูลส่วนตัว รอบส่งออกมีอายุ 24 ชั่วโมง งานบอตต่ออายุเมื่อมีความคืบหน้า การล้างรอบหมดอายุจำกัด 20 รอบต่อครั้งและลบ export_parts ผ่าน FK ห้ามล้าง ledger หรือประวัติเดิม
+ใช้ 0005, 0006 แล้ว 0007 ต่อจาก Shortcut ตรวจ [การซ้อมอัปเกรด](../../tests/upgrade.test.ts) ก่อนใช้งาน แถว rule ยังรับข้อมูลเว็บได้จนเจ้าของแก้ชื่อหรือหมวดเอง เมื่อจบงานให้ล้าง payload ที่เป็นข้อมูลส่วนตัว รอบส่งออกมีอายุ 24 ชั่วโมง งานบอตต่ออายุเมื่อมีความคืบหน้า การล้างรอบหมดอายุจำกัด 20 รอบต่อครั้งและลบ export_parts ผ่าน FK ห้ามล้าง ledger หรือประวัติเดิม
 
 ทบทวน TTL ของ session และ preview ที่ scheduled ล้างอยู่แล้ว แยกอายุข้อมูลส่วนตัวจากระยะที่ต้องเก็บ dedup และยอด ai_usage สะสม
 

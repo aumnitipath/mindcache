@@ -6,9 +6,15 @@ import {
 	telegram,
 } from "../integrations/telegram/transport";
 import { aiJob } from "./ai";
-import { exportJob } from "./export";
+import { abandonExport, exportJob } from "./export";
 import { enrich } from "./metadata";
 async function execute(e: Env, j: Job, send: SendBot) {
+	// A failed last attempt is closed below. Claiming it again means the Worker
+	// stopped before recording a result, so close it without running it again.
+	if (j.attempts > maxJobAttempts) {
+		await abandonExport(e, j);
+		throw new Invalid();
+	}
 	if (j.kind === "metadata") return enrich(e, JSON.parse(j.payload).id);
 	if (j.kind === "ai") return aiJob(e, j, send);
 	if (
@@ -43,7 +49,8 @@ ORDER BY j.due,j.rowid LIMIT 1) RETURNING *`,
 		).first<Job>();
 		if (!j) return;
 		let state = "done",
-			delay = 60000 * 2 ** j.attempts;
+			// Jobs from before the attempt limit can have counts that overflow.
+			delay = 60000 * 2 ** Math.min(j.attempts, 2 * maxJobAttempts);
 		try {
 			await execute(e, j, send);
 		} catch (err) {
@@ -55,7 +62,9 @@ ORDER BY j.due,j.rowid LIMIT 1) RETURNING *`,
 			else
 				state =
 					err instanceof Invalid ||
-					j.attempts >= maxJobAttempts ||
+					j.attempts === maxJobAttempts ||
+					// Closing a stopped job gets its own attempts, so the owner is told.
+					j.attempts >= 2 * maxJobAttempts ||
 					j.kind === "ai"
 						? "failed"
 						: "pending";
