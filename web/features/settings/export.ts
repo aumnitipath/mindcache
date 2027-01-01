@@ -1,12 +1,7 @@
 import type { Item } from "../../../shared/bookmarks";
 import { api } from "../../services/client";
 
-type Manifest = {
-	run: string;
-	parts: number;
-	items: number;
-	checksums: string[];
-};
+import { backupFiles, type Manifest } from "./transfer";
 type Part = {
 	run: string;
 	part: number;
@@ -28,8 +23,9 @@ async function checksum({ run, part, version, items, next }: Part) {
 	).join("");
 }
 
-export async function exportData() {
-	const items: Item[] = [];
+export async function exportData(signal: AbortSignal) {
+	const parts: Blob[] = [];
+	let itemCount = 0;
 	const checksums: string[] = [];
 	let run = "";
 	let part = 1;
@@ -37,7 +33,7 @@ export async function exportData() {
 		const path = run
 			? "export?run=" + encodeURIComponent(run) + "&part=" + part
 			: "export?part=1";
-		const data = await api<Part>(path);
+		const data = await api<Part>(path, "GET", undefined, signal);
 		if (
 			!data.run ||
 			(run && data.run !== run) ||
@@ -51,7 +47,9 @@ export async function exportData() {
 		)
 			throw Error("Invalid export part");
 		run = data.run;
-		items.push(...data.items);
+		itemCount += data.items.length;
+		if (data.items.length)
+			parts.push(new Blob([JSON.stringify(data.items).slice(1, -1)]));
 		if (data.items.length) checksums.push(data.checksum);
 		if (data.next !== null) {
 			part = data.next;
@@ -62,12 +60,12 @@ export async function exportData() {
 			!manifest ||
 			manifest.run !== run ||
 			manifest.parts !== checksums.length ||
-			manifest.items !== items.length ||
+			manifest.items !== itemCount ||
 			!Array.isArray(manifest.checksums) ||
 			manifest.checksums.length !== checksums.length ||
 			checksums.some((sum, index) => sum !== manifest.checksums[index])
 		)
 			throw Error("Invalid export manifest");
-		return { version: 1, items, manifest };
+		return backupFiles(parts, manifest);
 	}
 }

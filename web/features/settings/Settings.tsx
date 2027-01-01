@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
 import type { Item } from "../../../shared/bookmarks";
-import { api, signOut } from "../../services/client";
+import { api, Conflict, signOut } from "../../services/client";
 import { getAppearance, setAppearance } from "../../services/telegram";
 import { exportData } from "./export";
 import type { readImport } from "./import";
-const maxBackupBytes = 16_000_000;
-type Preview = ReturnType<typeof readImport> & { added: number };
+import { maxBackupBytes, envelope, importGroups } from "./transfer";
+type Preview = ReturnType<typeof readImport> & {
+	added: number;
+	pending: Item[][];
+};
 type SettingsResponse = {
 	ai: string;
 	aiState: { enabled: boolean; auto: boolean };
@@ -17,6 +20,8 @@ const appearances = [
 ] as const;
 
 export function Settings({ changed }: { changed: () => void }) {
+	const [controller] = useState(() => new AbortController());
+	const [files, setFiles] = useState<Blob[]>([]);
 	const [appearance, chooseAppearance] = useState(getAppearance);
 	const [status, setStatus] = useState("กำลังโหลด…"),
 		[aiState, setAIState] = useState<SettingsResponse["aiState"]>(),
@@ -25,13 +30,14 @@ export function Settings({ changed }: { changed: () => void }) {
 		[busy, setBusy] = useState(false),
 		[cursor, setCursor] = useState(0);
 	useEffect(() => {
-		api<SettingsResponse>("settings")
+		api<SettingsResponse>("settings", "GET", undefined, controller.signal)
 			.then(({ ai, aiState }) => {
 				setStatus(ai);
 				setAIState(aiState);
 			})
 			.catch(() => setStatus("โหลดสถานะไม่ได้"));
-	}, []);
+		return () => controller.abort();
+	}, [controller]);
 	async function run(
 		fn: () => Promise<void>,
 		failure = "ดำเนินการไม่สำเร็จ ตรวจไฟล์และลองอีกครั้ง",
@@ -46,61 +52,85 @@ export function Settings({ changed }: { changed: () => void }) {
 			setBusy(false);
 		}
 	}
-	async function transfer(items: Item[], commit: boolean) {
+	async function inspectGroups(
+		groups: Item[][],
+		invalid: number,
+		duplicates: number,
+	) {
+		setPreview(undefined);
+		setCursor(0);
+		const pending: Item[][] = [];
 		let added = 0;
-		const encoder = new TextEncoder();
-		// Each folder segment may require a D1 round trip. Keep deep imports below the per-request limit.
-		for (let i = commit ? cursor : 0; i < items.length; ) {
-			// Reserve space for the JSON envelope. Preview and commit need identical groups.
-			let end = i,
-				bytes = 64,
-				levels = 0;
-			while (
-				end < items.length &&
-				end - i < 10 &&
-				levels + items[end].path.length <= 30
-			) {
-				const size = encoder.encode(JSON.stringify(items[end])).length + 1;
-				if (bytes + size > 131072) break;
-				bytes += size;
-				levels += items[end].path.length;
-				end++;
-			}
-			if (end === i) throw Error("Item exceeds import limit");
-			const result = await api<{ added: number }>("import", "POST", {
-				items: items.slice(i, end),
-				version: 1,
-				commit,
-			});
-			added += result.added;
-			if (commit) setCursor(end);
-			setMessage(
-				(commit ? "บันทึก" : "ตรวจแล้ว") + " " + end + " / " + items.length,
+		for (const [index, items] of groups.entries()) {
+			const result = await api<{ added: number }>(
+				"import",
+				"POST",
+				envelope(items, false),
+				controller.signal,
 			);
-			i = end;
+			if (result.added) pending.push(items);
+			added += result.added;
+			setMessage(`ตรวจแล้ว ${index + 1} / ${groups.length} ชุด`);
 		}
-		return added;
+		setPreview({ items: groups.flat(), added, invalid, duplicates, pending });
 	}
 	async function inspect(file: File) {
 		setPreview(undefined);
-		setCursor(0);
 		if (file.size > maxBackupBytes) throw Error();
 		const { readImport } = await import("./import");
 		const parsed = readImport(await file.text());
-		const added = await transfer(parsed.items, false);
-		setPreview({ ...parsed, added });
+		await inspectGroups(
+			importGroups(parsed.items),
+			parsed.invalid,
+			parsed.duplicates,
+		);
 		setMessage("");
 	}
+	async function commit({ pending }: Preview) {
+		let dirty = false;
+		try {
+			for (let i = cursor; i < pending.length; i++) {
+				try {
+					await api(
+						"import",
+						"POST",
+						envelope(pending[i], true),
+						controller.signal,
+					);
+				} catch (error) {
+					// A 409 can also be a validation conflict. Never retry a write silently.
+					if (!(error instanceof Conflict)) throw error;
+					await inspectGroups(pending.slice(i), 0, 0);
+					setMessage(
+						"ผลตรวจเดิมใช้ไม่ได้ ตรวจส่วนที่เหลือใหม่แล้ว กรุณาตรวจยอดก่อนยืนยันอีกครั้ง",
+					);
+					return;
+				}
+				dirty = true;
+				setCursor(i + 1);
+				setMessage(`บันทึกแล้ว ${i + 1} / ${pending.length} ชุด`);
+			}
+			setMessage("นำเข้าสำเร็จ");
+			setPreview(undefined);
+		} finally {
+			if (dirty) changed();
+		}
+	}
 	async function download() {
-		const data = await exportData();
-		const file = new Blob([JSON.stringify(data)], { type: "application/json" });
-		if (file.size > maxBackupBytes) {
+		setFiles([]);
+		const downloads = await exportData(controller.signal);
+		if (controller.signal.aborted) return;
+		if (!downloads.length) {
 			setMessage("ไฟล์เกิน 16 MB กรุณาส่ง /export ใน Telegram เพื่อรับไฟล์แยกส่วน");
 			return;
 		}
+		if (downloads.length === 1) save(downloads[0], "mindcache.json");
+		else setFiles(downloads);
+	}
+	function save(file: Blob, name: string) {
 		const a = document.createElement("a");
 		a.href = URL.createObjectURL(file);
-		a.download = "mindcache.json";
+		a.download = name;
 		a.click();
 		setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 	}
@@ -159,19 +189,13 @@ export function Settings({ changed }: { changed: () => void }) {
 							type="button"
 							className="primary"
 							disabled={busy || !preview.added}
-							onClick={() =>
-								run(async () => {
-									await transfer(preview.items, true);
-									setMessage("นำเข้าสำเร็จ");
-									setPreview(undefined);
-									changed();
-								})
-							}
+							onClick={() => run(() => commit(preview))}
 						>
 							{cursor ? "ทำต่อ" : "ยืนยันนำเข้า"}
 						</button>
 					</>
 				)}
+				<p>หากปิดหน้าหรือโหลดใหม่ ให้เลือกไฟล์เดิมเพื่อตรวจและนำเข้าเฉพาะรายการที่ยังขาด</p>
 				<p role="status">{message}</p>
 				<button
 					type="button"
@@ -180,6 +204,23 @@ export function Settings({ changed }: { changed: () => void }) {
 				>
 					ส่งออก JSON
 				</button>
+				{files.length > 1 && (
+					<>
+						<p>ดาวน์โหลดให้ครบ {files.length} ไฟล์ แล้วนำเข้าทีละไฟล์ตามลำดับ</p>
+						{files.map((file, index) => {
+							const name = `mindcache-${index + 1}-of-${files.length}.json`;
+							return (
+								<button
+									type="button"
+									key={name}
+									onClick={() => save(file, name)}
+								>
+									ดาวน์โหลดส่วนที่ {index + 1} จาก {files.length}
+								</button>
+							);
+						})}
+					</>
+				)}
 			</div>
 			<div className="panel">
 				<h2>ผู้ช่วย AI</h2>

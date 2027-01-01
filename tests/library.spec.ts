@@ -1467,3 +1467,117 @@ test("D4 · failed tags leave the folder panel usable and retry only tags", asyn
 	await expect(page.getByText("โหลดแท็กไม่ได้")).toBeHidden();
 	expect(startup.slice(n)).toEqual(["GET /api/tags"]);
 });
+
+test("D4 · expired preview checks only the remaining batches and reload skips committed groups", async ({
+	page,
+}, info) => {
+	const { items, startup } = await fixture(page);
+	const data = Array.from({ length: 21 }, (_, id) => ({
+		...items[1],
+		original_url: "https://example.test/" + id,
+		note: "ก".repeat(1500),
+	}));
+	const file = {
+		name: "synthetic.json",
+		mimeType: "application/json",
+		buffer: Buffer.from(JSON.stringify({ version: 1, items: data })),
+	};
+	const saved = new Set<string>();
+	const calls: string[] = [];
+	let expire = true,
+		disconnect = true;
+	await page.route("**/api/import", async (route) => {
+		const request = route.request();
+		const { items, commit } = request.postDataJSON() as {
+			items: Item[];
+			commit: boolean;
+		};
+		const first = items[0].original_url.split("/").at(-1);
+		calls.push((commit ? "write" : "check") + first);
+		if (commit && first === "10" && expire) {
+			expire = false;
+			return route.fulfill({ status: 409, json: {} });
+		}
+		if (commit && first === "20" && disconnect) {
+			disconnect = false;
+			return route.abort();
+		}
+		const fresh = items.filter((i) => !saved.has(i.original_url));
+		if (commit) for (const item of fresh) saved.add(item.original_url);
+		return route.fulfill({ json: { added: fresh.length } });
+	});
+	async function choose() {
+		await page
+			.getByRole("button", { name: "ตั้งค่า", exact: true })
+			.first()
+			.click();
+		await page.locator("input[type=file]").setInputFiles(file);
+	}
+	await choose();
+	const n = startup.length;
+	const confirm = page.getByRole("button", { name: "ยืนยันนำเข้า" });
+	await confirm.click();
+	await expect(page.getByText(/ตรวจส่วนที่เหลือใหม่แล้ว/)).toBeVisible({
+		timeout: 3000,
+	});
+	expect(calls).toEqual([
+		"check0",
+		"check10",
+		"check20",
+		"write0",
+		"write10",
+		"check10",
+		"check20",
+	]);
+	expect(saved.size).toBe(10);
+	await page.screenshot({ path: info.outputPath("import-confirm.png") });
+	await confirm.click();
+	await expect(page.getByText(/ดำเนินการไม่สำเร็จ/)).toBeVisible();
+	expect(saved.size).toBe(20);
+	expect(startup.slice(n)).not.toContain("GET /api/bookmarks");
+	await page.reload();
+	await choose();
+	await expect(page.getByText(/ใหม่ 1 · ซ้ำ 20/)).toBeVisible();
+	await confirm.click();
+	await expect(page.getByText("นำเข้าสำเร็จ")).toBeVisible();
+	expect(calls.slice(-4)).toEqual(["check0", "check10", "check20", "write20"]);
+	expect(saved.size).toBe(21);
+});
+
+test("D4 · oversized verified export offers each file for separate download", async ({
+	page,
+}, info) => {
+	const { items, manifest } = await fixture(page);
+	// Simulate a boundary between two verified server parts.
+	const extra =
+		16_000_001 -
+		Buffer.byteLength(
+			JSON.stringify({
+				version: 1,
+				items,
+				manifest: { ...manifest, padding: "" },
+			}),
+		);
+	Object.assign(manifest, {
+		padding: "ท".repeat(Math.floor(extra / 3)) + "x".repeat(extra % 3),
+	});
+	await page.getByRole("button", { name: "ตั้งค่า", exact: true }).first().click();
+	await page.getByRole("button", { name: "ส่งออก JSON" }).click();
+	await expect(page.getByText(/ดาวน์โหลดให้ครบ 2 ไฟล์/)).toBeVisible({
+		timeout: 15000,
+	});
+	await page.screenshot({ path: info.outputPath("split-export.png") });
+	const restored: Item[] = [];
+	for (const number of [1, 2]) {
+		const pending = page.waitForEvent("download");
+		await page
+			.getByRole("button", { name: `ดาวน์โหลดส่วนที่ ${number} จาก 2` })
+			.click();
+		const file = await pending;
+		expect(file.suggestedFilename()).toBe(`mindcache-${number}-of-2.json`);
+		const bytes = await readFile(await file.path());
+		expect(bytes.length).toBeLessThanOrEqual(16_000_000);
+		restored.push(...JSON.parse(bytes.toString()).items);
+	}
+	expect(restored).toEqual(items);
+});
