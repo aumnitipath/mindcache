@@ -1,6 +1,12 @@
 import type { Row } from "../../../shared/bookmarks";
 import { url } from "../../../shared/url";
-import { button as btn, Delivery, type SendBot, truncate } from "./transport";
+import {
+	button as btn,
+	canLink,
+	Delivery,
+	type SendBot,
+	truncate,
+} from "./transport";
 
 function original(raw: string) {
 	try {
@@ -85,7 +91,9 @@ export async function card(
 				]
 			: [
 					[
-						...(link ? [{ text: "เปิดต้นฉบับ", url: r.original_url }] : []),
+						...(link && canLink(r.original_url)
+							? [{ text: "เปิดต้นฉบับ", url: r.original_url }]
+							: []),
 						b(r.favorite ? "★ เลิกโปรด" : "☆ โปรด", "fav"),
 					],
 					[

@@ -30,6 +30,12 @@ export function button(text: string, callback_data: string): Button {
 	return { text, callback_data };
 }
 
+// Telegram rejects the whole message if a button URL has a host without a dot.
+export function canLink(url: string) {
+	const { hostname } = new URL(url);
+	return hostname.includes(".") || hostname.startsWith("[");
+}
+
 export function truncate(text: string, max: number) {
 	if (text.length <= max) return text;
 	for (const { index, segment } of segmenter.segment(text)) {

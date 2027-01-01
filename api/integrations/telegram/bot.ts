@@ -311,8 +311,14 @@ async function handle(
 		lease,
 		state && pending?.action ? state : undefined,
 	);
-	for (const { row, added } of saved)
-		await card(send, row, added ? "บันทึกแล้ว" : "มีอยู่แล้ว");
+	for (const { row, added } of saved) {
+		try {
+			await card(send, row, added ? "บันทึกแล้ว" : "มีอยู่แล้ว");
+		} catch (err) {
+			// Everything is already saved, so one rejected card must not hide the rest.
+			if (!(err instanceof Delivery) || err.message !== "rejected") throw err;
+		}
+	}
 	if (saved.length && p.skipped)
 		await send("ข้าม " + p.skipped + " ลิงก์ เกิน 5 รายการ");
 	if (saved.length && p.rejected)

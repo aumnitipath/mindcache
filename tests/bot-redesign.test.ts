@@ -8,6 +8,7 @@ import {
 	type Button,
 	type SendBot,
 } from "../api/integrations/telegram/transport";
+import { cron } from "../api/modules/automation/automation";
 import { get } from "../api/modules/bookmarks/queries";
 import { edit, merge } from "../api/modules/bookmarks/writes";
 import type { Row } from "../shared/bookmarks";
@@ -436,3 +437,83 @@ test("URL redaction preserves dotted titles, code paths and numeric fractions in
 	assert.ok(calls.at(-1)?.body.text?.includes(title));
 	assert.ok(calls.at(-1)?.body.text?.includes(note));
 });
+
+// Telegram rejects the whole message when a URL button has a dotless host.
+function rejectDotlessButtons(call: Call) {
+	const rejected = keys(call).some(
+		(b) => b.url && !new URL(b.url).hostname.includes("."),
+	);
+	return rejected
+		? Response.json(
+				{ ok: false, error_code: 400, description: "Bad Request" },
+				{ status: 400 },
+			)
+		: Response.json({ ok: true });
+}
+
+test("a dotless host is confirmed without a URL button and keeps its card usable", async (t) => {
+	const { e, calls, message, click } = await bot(t, rejectDotlessButtons);
+	await message(1, "http://localhost:3000/a https://example.com/b");
+	assert.deepEqual(
+		calls.map((c) => [
+			c.body.text?.split("\n")[1],
+			keys(c).find((b) => b.url)?.url,
+		]),
+		[
+			["localhost", undefined],
+			["example.com", "https://example.com/b"],
+		],
+	);
+	assert.equal((await get(e, 1)).original_url, "http://localhost:3000/a");
+	await click(2, "show:1:1");
+	assert.deepEqual(
+		keys(calls.at(-1)).map((b) => b.callback_data),
+		["fav:1:1", "read:1:1", "more:1:1"],
+	);
+});
+
+test("one rejected card does not hide the other links saved by the same message", async (t) => {
+	let sends = 0;
+	const { calls, message } = await bot(t, () =>
+		sends++
+			? Response.json({ ok: true })
+			: Response.json({ ok: false, error_code: 400 }, { status: 400 }),
+	);
+	await message(1, "https://example.com/a https://example.com/b");
+	assert.deepEqual(
+		calls.map((c) => c.body.text?.match(/#\d+/)?.[0]),
+		["#1", "#2"],
+	);
+});
+
+test("the weekly digest opens a dotless link through its card instead of failing", async (t) => {
+	const { e, calls, message } = await bot(t, rejectDotlessButtons);
+	await message(1, "http://nas/a https://example.com/b");
+	const due = Date.now();
+	await sql(e, "UPDATE bookmarks SET created_at=1").run();
+	await sql(
+		e,
+		"INSERT INTO settings(owner_id,digest_due) VALUES('123',?)",
+		due,
+	).run();
+	await cron(e, telegram(e), due);
+	assert.deepEqual(
+		keys(calls.at(-1)).map((b) => b.url ?? b.callback_data),
+		["show:1:1", "https://example.com/b"],
+	);
+	assert.equal(
+		await sql(e, "SELECT status FROM delivery_log").first("status"),
+		"sent",
+	);
+});
+
+for (const [reason, response] of [
+	["429", () => Response.json({ ok: false, error_code: 429 }, { status: 429 })],
+	["an unknown result", () => Promise.reject(Error("timeout"))],
+] as const)
+	test("saving several links stops sending cards after " + reason, async (t) => {
+		const { e, calls, message } = await bot(t, response);
+		await message(1, "https://example.com/a https://example.com/b");
+		assert.equal(calls.length, 1);
+		assert.equal(await sql(e, "SELECT count(*) n FROM bookmarks").first("n"), 2);
+	});
