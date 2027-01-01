@@ -10,7 +10,11 @@ import {
 	reject,
 } from "../../modules/ai/ai";
 import { edit, save } from "../../modules/bookmarks/writes";
-import { ensureFolder, folders } from "../../modules/folders/tree";
+import {
+	ensureFolder,
+	folders,
+	recentFolders,
+} from "../../modules/folders/tree";
 import {
 	get,
 	listPage,
@@ -20,6 +24,7 @@ import {
 } from "../../modules/bookmarks/queries";
 import { card, displayText } from "./card";
 import { beginEdit, cancelContexts, readContext, remember } from "./contexts";
+import type { Row } from "../../../shared/bookmarks";
 import { type Env, job, owner, settings, sql } from "../../database/db";
 import { Invalid, positive, str, valid } from "../../../shared/validation";
 import { parse, type Message } from "../../url";
@@ -42,7 +47,22 @@ type Update = {
 	};
 };
 const help =
-	"ส่งลิงก์ http/https ได้ครั้งละ 5 รายการ พร้อมโน้ตและ #แท็ก ระวังลิงก์ส่วนตัวและ URL ที่มีรหัสลับ\n/list /search คำ /folder /tags /fav /unread /random /stats /export /cancel\n/app /remind id YYYY-MM-DD HH:mm /reminders /digest on|off /rss add URL หมวด /rss list /rss remove id /check /expire id YYYY-MM-DD /trash /restore id /automation on|off|status\n/ai status | on | off | auto on | auto off\nAI จะส่งเฉพาะชื่อและคำอธิบายสาธารณะให้ผู้ให้บริการภายนอกเมื่อเปิด คำขอที่ส่งแล้วอาจมีค่าใช้จ่าย";
+	"ส่งลิงก์ http/https ได้ครั้งละ 5 รายการ พร้อมโน้ตและ #แท็ก ถ้าแท็กตรงกับชื่อหมวดจะเข้าหมวดนั้นเลย ระวังลิงก์ส่วนตัวและ URL ที่มีรหัสลับ\n/list /search คำ /folder /tags /fav /unread /random /stats /export /cancel\n/app /remind id YYYY-MM-DD HH:mm /reminders /digest on|off /rss add URL หมวด /rss list /rss remove id /check /expire id YYYY-MM-DD /trash /restore id /automation on|off|status\n/ai status | on | off | auto on | auto off\nAI จะส่งเฉพาะชื่อและคำอธิบายสาธารณะให้ผู้ให้บริการภายนอกเมื่อเปิด คำขอที่ส่งแล้วอาจมีค่าใช้จ่าย";
+// An unsorted bookmark offers folders on its card. The buttons are optional, so a
+// failed lookup must not hide the card that confirms a save.
+async function show(
+	e: Env,
+	send: SendBot,
+	r: Row,
+	prefix?: string,
+	options?: Parameters<typeof card>[3],
+) {
+	const choices =
+		r.folder === "Inbox" && !r.deleted_at && options?.menu !== "more"
+			? await recentFolders(e, r.folder_id).catch(() => [])
+			: [];
+	return card(send, r, prefix, { ...options, folders: choices });
+}
 async function page(e: Env, send: SendBot, f: Filter, number = 1) {
 	// Only a legacy menu carries an offset; all new menus use a cursor.
 	const { items: rows, nextCursor } = await listPage(e, f);
@@ -70,8 +90,8 @@ async function callback(
 ) {
 	await send("", undefined, q.id).catch(() => {});
 	valid(isCallbackData(q.data));
-	const [action, key, v, extra] = q.data.split(":");
-	valid(extra === undefined);
+	const [action, key, v, destination, ...extra] = q.data.split(":");
+	valid(!extra.length && (destination !== undefined) === (action === "move"));
 	if (action === "enable") {
 		valid(key && v === undefined);
 		const consent = await readContext(e, "consent", key);
@@ -86,7 +106,7 @@ async function callback(
 	}
 	if (action === "accept" || action === "reject") {
 		valid(key && v === undefined);
-		if (action === "accept") return card(send, await accept(e, key));
+		if (action === "accept") return show(e, send, await accept(e, key));
 		await reject(e, key);
 		return send("ทิ้งคำแนะนำแล้ว");
 	}
@@ -109,22 +129,30 @@ async function callback(
 	const messageId =
 		target && Number.isSafeInteger(target) && target > 0 ? target : undefined;
 	if (r.version !== version)
-		return card(send, r, "ข้อมูลเปลี่ยนแล้ว กรุณาเลือกใหม่", {
+		return show(e, send, r, "ข้อมูลเปลี่ยนแล้ว กรุณาเลือกใหม่", {
 			messageId: action === "show" ? undefined : messageId,
 		});
-	if (action === "show") return card(send, r);
+	if (action === "show") return show(e, send, r);
 	if (action === "undo" && r.deleted_at)
-		return card(send, await edit(e, r, { deleted_at: null }), "กู้คืนแล้ว", {
+		return show(e, send, await edit(e, r, { deleted_at: null }), "กู้คืนแล้ว", {
 			messageId,
 		});
 	valid(!r.deleted_at);
 	if (action === "more" || action === "back")
-		return card(send, r, "", {
+		return show(e, send, r, "", {
 			messageId,
 			menu: action,
 			showAI:
 				action === "more" && Boolean(r.original_url) && (await aiState(e)).enabled,
 		});
+	if (action === "move")
+		return show(
+			e,
+			send,
+			await edit(e, r, { folder_id: positive(Number(destination)) }),
+			"จัดหมวดแล้ว",
+			{ messageId },
+		);
 	if (["folder", "tags", "note", "title"].includes(action)) {
 		await beginEdit(e, { action, id, version });
 		return send(
@@ -156,7 +184,8 @@ async function callback(
 		return send("รอตรวจข้อมูลหน้าเว็บ");
 	}
 	valid(["confirm", "fav", "read"].includes(action));
-	return card(
+	return show(
+		e,
 		send,
 		await edit(
 			e,
@@ -303,7 +332,7 @@ async function handle(
 			updateId: u.update_id,
 			lease,
 		});
-		return card(send, row);
+		return show(e, send, row);
 	}
 	if (!p.urls.length) return send(help);
 	const saved = await save(
@@ -318,7 +347,7 @@ async function handle(
 		const plain = status + " · #" + row.id + " เปิดดูได้ใน Mini App";
 		// The bookmark is saved, so a refused card is confirmed in plain text and
 		// never hides the next link. Rate limits and unknown results still stop.
-		await card(send, row, status)
+		await show(e, send, row, status)
 			.catch((err) => {
 				onlyRejected(err);
 				return send(plain);
