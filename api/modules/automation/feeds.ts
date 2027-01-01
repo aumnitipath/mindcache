@@ -6,7 +6,8 @@ import type { Item } from "../../../shared/bookmarks";
 import { canonical, url } from "../../../shared/url";
 import { publicFetch } from "../../fetch";
 type Entry = { guid: string; title: string; link: string };
-export function feedItems(xml: string) {
+function parseFeed(xml: string) {
+	let partial = false;
 	valid(xml.length <= 131072 && !/<!DOCTYPE|<!ENTITY/i.test(xml));
 	const parser = new SaxesParser();
 	const entries: Entry[] = [];
@@ -47,18 +48,25 @@ export function feedItems(xml: string) {
 			try {
 				canonical(item.link);
 				if (entries.length < 20) entries.push(item);
+				else partial = true;
 			} catch {}
 			item = undefined;
 		}
 	});
 	parser.write(xml).close();
 	valid(["feed", "rss", "RDF"].includes(root));
-	return entries;
+	return { entries, partial };
 }
+export function feedItems(xml: string) {
+	return parseFeed(xml).entries;
+}
+// Both seeded states stay truthy for previous Workers (0 means unseeded).
+export const partialFeed = 2;
 type Feed = {
 	id: number;
 	folder_id: number;
 	seeded: number;
+	due: number;
 	url: string;
 	etag: string;
 	modified: string;
@@ -73,7 +81,11 @@ const feed = (e: Env, id: number) =>
 export async function ingest(e: Env, id: number, xml: string) {
 	const f = await feed(e, id);
 	valid(f);
-	const entries = feedItems(xml);
+	return (await store(e, f, xml)).count;
+}
+async function store(e: Env, f: Feed, xml: string, headers?: Headers) {
+	const { id } = f;
+	const { entries, partial } = parseFeed(xml);
 	const seen = entries.length
 		? await e.DB.batch(
 				entries.map((x) =>
@@ -113,25 +125,53 @@ export async function ingest(e: Env, id: number, xml: string) {
 			summary: null,
 		}));
 		for (let i = 0; i < items.length; i += 10)
-			count += await merge(e, items.slice(i, i + 10), true, f.folder_id);
+			count += await merge(e, items.slice(i, i + 10), true, f);
 	}
-	await e.DB.batch([
+	const active = `EXISTS(SELECT 1 FROM feeds f JOIN settings s ON s.owner_id=f.owner_id
+		WHERE f.id=? AND f.owner_id=? AND f.folder_id=? AND f.due=? AND s.automation=1)`;
+	const args = [id, owner(e), f.folder_id, f.due];
+	const results = await e.DB.batch([
 		...fresh.map((x) =>
 			sql(
 				e,
-				"INSERT OR IGNORE INTO feed_items VALUES(?,?,?)",
+				`INSERT OR IGNORE INTO feed_items SELECT ?,?,? WHERE ${active}`,
 				id,
 				x.guid.trim() || canonical(x.link),
 				canonical(x.link),
+				...args,
 			),
 		),
-		sql(e, "UPDATE feeds SET seeded=1 WHERE id=? AND owner_id=?", id, owner(e)),
+		sql(
+			e,
+			`UPDATE feeds SET seeded=?,etag=?,modified=? WHERE id=? AND owner_id=? AND ${active}`,
+			partial ? partialFeed : 1,
+			headers ? (headers.get("etag")?.slice(0, 256) ?? null) : f.etag,
+			headers
+				? (headers.get("last-modified")?.slice(0, 128) ?? null)
+				: f.modified,
+			id,
+			owner(e),
+			...args,
+		),
 	]);
-	return count;
+	valid(results.at(-1)?.meta.changes);
+	return {
+		count,
+		partial,
+		changed: f.seeded !== partialFeed || fresh.length > 0,
+	};
 }
-export async function poll(e: Env, id: number) {
-	const f = await feed(e, id);
-	if (!f) return 0;
+export async function poll(e: Env, id: number, due: number) {
+	const f = await sql(
+		e,
+		`SELECT * FROM feeds WHERE owner_id=? AND id=? AND due=?
+		AND EXISTS(SELECT 1 FROM settings WHERE owner_id=? AND automation=1)`,
+		owner(e),
+		id,
+		due,
+		owner(e),
+	).first<Feed>();
+	valid(f);
 	const headers: Record<string, string> = {};
 	if (f.etag) headers["If-None-Match"] = f.etag;
 	if (f.modified) headers["If-Modified-Since"] = f.modified;
@@ -143,16 +183,7 @@ export async function poll(e: Env, id: number) {
 		4000,
 		"feed",
 	);
-	if (r.status === 304) return 0;
+	if (r.status === 304) return { count: 0, partial: false, changed: false };
 	valid(r.status === 200);
-	const count = await ingest(e, id, r.text);
-	await sql(
-		e,
-		"UPDATE feeds SET etag=?,modified=? WHERE id=? AND owner_id=?",
-		r.headers.get("etag")?.slice(0, 256) ?? null,
-		r.headers.get("last-modified")?.slice(0, 128) ?? null,
-		id,
-		owner(e),
-	).run();
-	return count;
+	return store(e, f, r.text, r.headers);
 }

@@ -46,6 +46,7 @@ async function storageKey(i: Item) {
 	const key = itemKey(i);
 	return i.original_url ? key : "text:" + (await hash(key));
 }
+type FeedTarget = { id: number; folder_id: number; due: number };
 type Entry =
 	| {
 			kind: "telegram";
@@ -55,7 +56,7 @@ type Entry =
 	  }
 	| { kind: "shortcut"; digest: string }
 	| { kind: "capture"; digest: string; folderId?: number }
-	| { kind: "import"; feedFolder?: number };
+	| { kind: "import"; feed?: FeedTarget };
 
 function shouldQueueMetadata(e: Env, kind: Entry["kind"], raw: string) {
 	if (!raw || kind === "import") return false;
@@ -81,6 +82,13 @@ async function insert(e: Env, items: Item[], entry: Entry) {
 	// Recheck credentials after streaming the request, inside the transaction.
 	let writeGate = "1";
 	const writeArgs: (number | string)[] = [];
+	if (entry.kind === "import" && entry.feed) {
+		// A feed can be paused, moved or removed while its response is in flight.
+		writeGate = `EXISTS(SELECT 1 FROM feeds f JOIN settings s ON s.owner_id=f.owner_id
+			WHERE f.owner_id=? AND f.id=? AND f.folder_id=? AND f.due=? AND s.automation=1)`;
+		writeArgs.push(o, entry.feed.id, entry.feed.folder_id, entry.feed.due);
+		batch.push(sql(e, `SELECT 1 WHERE ${writeGate}`, ...writeArgs));
+	}
 	if (entry.kind === "shortcut" || capture) {
 		writeGate = capture
 			? "EXISTS(SELECT 1 FROM sessions WHERE bearer=? AND owner_id=? AND expires>?)"
@@ -160,7 +168,8 @@ AND EXISTS(SELECT 1 FROM processed_updates WHERE update_id=? AND nonce=?)`,
 			folderSql =
 				"(SELECT id FROM folders WHERE owner_id=? AND name=? AND ifnull(parent_id,0)=0)";
 		} else {
-			const feedFolder = entry.kind === "import" ? entry.feedFolder : undefined;
+			const feedFolder =
+				entry.kind === "import" ? entry.feed?.folder_id : undefined;
 			const folder =
 				feedFolder ?? paths.get(path) ?? (await ensureFolder(e, i.path));
 			paths.set(path, folder);
@@ -224,6 +233,7 @@ ON CONFLICT(owner_id,canonical_url) DO NOTHING`,
 	const results = await e.DB.batch<Stored>(batch);
 	if ((entry.kind === "shortcut" || capture) && !results[0].results.length)
 		return [];
+	if (entry.kind === "import" && entry.feed) valid(results[0].results.length);
 	if (folderId !== undefined) valid(results[1].results.length);
 	if (update !== undefined && !results[0].meta.changes) return [];
 	return indices.map(({ write, read }) => ({
@@ -363,12 +373,12 @@ export async function merge(
 	e: Env,
 	raw: Item[],
 	commit: boolean,
-	feedFolder?: number,
+	feed?: FeedTarget,
 ) {
 	valid(Array.isArray(raw) && raw.length <= 10);
 	const items = raw.map(normalize);
 	if (commit)
-		return (await insert(e, items, { kind: "import", feedFolder })).filter(
+		return (await insert(e, items, { kind: "import", feed })).filter(
 			(x) => x.added,
 		).length;
 	const keys = [...new Set(await Promise.all(items.map(storageKey)))];
