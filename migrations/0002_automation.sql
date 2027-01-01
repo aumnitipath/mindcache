@@ -1,0 +1,15 @@
+ALTER TABLE settings ADD COLUMN automation INTEGER DEFAULT 1;
+ALTER TABLE settings ADD COLUMN digest_due INTEGER;
+ALTER TABLE settings ADD COLUMN last_success INTEGER;
+ALTER TABLE settings ADD COLUMN check_cursor INTEGER DEFAULT 0;
+ALTER TABLE bookmarks ADD COLUMN expire_at INTEGER;
+ALTER TABLE bookmarks ADD COLUMN misses INTEGER DEFAULT 0;
+ALTER TABLE bookmarks ADD COLUMN link_status TEXT;
+CREATE INDEX expiry ON bookmarks(owner_id,expire_at) WHERE expire_at IS NOT NULL;
+CREATE TABLE reminders(id INTEGER PRIMARY KEY AUTOINCREMENT,owner_id TEXT NOT NULL,bookmark_id INTEGER REFERENCES bookmarks ON DELETE CASCADE,due INTEGER NOT NULL,version INTEGER DEFAULT 1,UNIQUE(owner_id,bookmark_id,due));
+CREATE INDEX reminders_due ON reminders(owner_id,due);
+CREATE TABLE feeds(id INTEGER PRIMARY KEY AUTOINCREMENT,owner_id TEXT NOT NULL,url TEXT NOT NULL,folder_id INTEGER REFERENCES folders,etag TEXT,modified TEXT,seeded INTEGER DEFAULT 0,due INTEGER NOT NULL,UNIQUE(owner_id,url));
+CREATE INDEX feeds_due ON feeds(owner_id,due);
+CREATE TABLE feed_items(feed_id INTEGER REFERENCES feeds ON DELETE CASCADE,guid TEXT,url TEXT,PRIMARY KEY(feed_id,guid),UNIQUE(feed_id,url));
+CREATE TABLE delivery_log(occurrence TEXT PRIMARY KEY,owner_id TEXT NOT NULL,status TEXT NOT NULL,updated INTEGER,lease INTEGER,attempts INTEGER DEFAULT 1,notice TEXT);
+CREATE INDEX deliveries_recent ON delivery_log(owner_id,updated);

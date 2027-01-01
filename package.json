@@ -1,0 +1,43 @@
+{
+	"name": "mindcache",
+	"private": true,
+	"type": "module",
+	"packageManager": "pnpm@10.34.3",
+	"scripts": {
+		"lint": "biome lint --diagnostic-level=warn api web shared tests scripts",
+		"typecheck": "tsc --noEmit",
+		"test": "tsx --test --test-concurrency=1 tests/*.test.ts tests/*.test.mjs",
+		"check": "pnpm lint && pnpm typecheck && pnpm test",
+		"test:e2e": "pnpm build && playwright test",
+		"build": "vite build && wrangler deploy --dry-run",
+		"bot:owner": "node scripts/bot.mjs owner",
+		"bot:status": "node scripts/bot.mjs status",
+		"bot:register": "node scripts/bot.mjs register",
+		"bot:pause": "node scripts/bot.mjs pause",
+		"smoke": "node scripts/smoke.mjs"
+	},
+	"dependencies": {
+		"hono": "5.0.6",
+		"htmlparser2": "12.0.0",
+		"lucide-react": "1.96.0",
+		"parse5": "8.1.1",
+		"react": "19.3.1",
+		"react-dom": "19.3.1",
+		"saxes": "6.0.0"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "2.6.12",
+		"@cloudflare/workers-types": "5.20261223.1",
+		"@playwright/test": "1.66.1",
+		"@tailwindcss/vite": "4.3.5",
+		"@types/node": "^22.20.8",
+		"@types/react": "19.3.4",
+		"@types/react-dom": "19.3.0",
+		"miniflare": "^4.20260730.0",
+		"tailwindcss": "4.3.5",
+		"tsx": "4.23.16",
+		"typescript": "5.9.3",
+		"vite": "^8.4.6",
+		"wrangler": "4.177.0"
+	}
+}

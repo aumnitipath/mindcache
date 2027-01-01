@@ -1,0 +1,63 @@
+name: CI
+on:
+  push:
+    branches: ['feat/**', 'fix/**', 'refactor/**', 'docs/**', 'ci/**', develop, main]
+  pull_request:
+    branches: [develop, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: MindCache verification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    concurrency:
+      group: verify-${{ github.event_name }}-${{ github.ref }}
+      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4, packageManager
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Check append-only migrations and release guards
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          node .github/release.mjs check
+          node --test .github/release.test.mjs
+      - run: pnpm check
+      - name: Build (pnpm build including Wrangler dry-run) and test both viewports
+        run: |
+          google-chrome --version
+          pnpm test:e2e
+      - name: Retain synthetic library snapshots if the suite fails
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: playwright-${{ github.run_attempt }}
+          path: test-results/**/library.png
+          if-no-files-found: ignore
+          retention-days: 2
+
+  release:
+    needs: verify
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      github.repository == 'aumnitipath/mindcache' && needs.verify.result == 'success' &&
+      vars.MINDCACHE_AUTO_DEPLOY == 'approved'
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/deploy-production.yml
