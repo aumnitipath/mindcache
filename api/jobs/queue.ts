@@ -49,7 +49,8 @@ ORDER BY j.due,j.rowid LIMIT 1) RETURNING *`,
 		).first<Job>();
 		if (!j) return;
 		let state = "done",
-			delay = 60000 * 2 ** j.attempts;
+			// Jobs from before the attempt limit can have counts that overflow.
+			delay = 60000 * 2 ** Math.min(j.attempts, 2 * maxJobAttempts);
 		try {
 			await execute(e, j, send);
 		} catch (err) {

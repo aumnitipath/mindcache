@@ -490,6 +490,39 @@ test("a job whose Worker always stops fails after three attempts and frees the q
 	);
 });
 
+test("jobs reclaimed for days before an upgrade are closed and free the queue", async () => {
+	const e = await fixture();
+	// The old queue reclaimed a stopped job every five minutes without a limit.
+	for (const kind of ["metadata", "ai", "document", "export", "export_notice"])
+		await job(e, "old:" + kind, kind, { id: 1, part: 1 }, 1).run();
+	await sql(e, "UPDATE jobs SET attempts=1100,lease=1").run();
+	await job(e, "next", "export_notice", {}, 2).run();
+	const sent: string[] = [];
+	await drain(
+		e,
+		async (text) => {
+			sent.push(text);
+		},
+		Date.now() + 10000,
+		20,
+	);
+	assert.deepEqual(
+		(
+			await sql(
+				e,
+				"SELECT state,count(*) n FROM jobs WHERE job_key LIKE 'old:%' GROUP BY state",
+			).all()
+		).results,
+		[{ state: "failed", n: 5 }],
+	);
+	assert.equal(
+		await sql(e, "SELECT state FROM jobs WHERE job_key='next'").first("state"),
+		"done",
+	);
+	// One notice for the stopped document, one for the export, and the next job.
+	assert.equal(sent.length, 3);
+});
+
 test("an export whose Worker always stops closes its run and notifies once", async () => {
 	const e = await fixture();
 	await seed(e, 11);
