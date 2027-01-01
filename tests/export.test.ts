@@ -10,6 +10,7 @@ import {
 	cleanupExports,
 	exportPage,
 	type ExportPage,
+	startExport,
 } from "../api/modules/bookmarks/export";
 import { backup, csv } from "../api/modules/bookmarks/backup";
 import { merge } from "../api/modules/bookmarks/writes";
@@ -441,5 +442,128 @@ test("changing the library during manifest delivery prevents completion", async 
 	assert.equal(
 		await sql(e, "SELECT count(payload) n FROM export_parts").first("n"),
 		0,
+	);
+});
+
+// A Worker stopped by the platform runs neither catch nor the final update.
+async function claimAndStop(e: Env, now: number) {
+	let queries = 0;
+	const DB = new Proxy(e.DB, {
+		get(target, key) {
+			if (queries) throw Error("Worker stopped");
+			if (key !== "prepare") return Reflect.get(target, key);
+			return (statement: string) => {
+				queries++;
+				return target.prepare(statement);
+			};
+		},
+	});
+	await assert.rejects(
+		drain({ ...e, DB }, async () => {}, now, 1),
+		/Worker stopped/,
+	);
+}
+
+test("a job whose Worker always stops fails after three attempts and frees the queue", async () => {
+	const e = await fixture();
+	await job(e, "stuck", "export_notice", {}, 1).run();
+	await job(e, "next", "export_notice", {}, 2).run();
+	let now = Date.now();
+	for (let n = 0; n < 3; n++) {
+		await claimAndStop(e, now);
+		now += 300000;
+	}
+	const sent: string[] = [];
+	const send: SendBot = async (text) => {
+		sent.push(text);
+	};
+	await drain(e, send, now, 1);
+	assert.equal(sent.length, 0);
+	await drain(e, send, now, 1);
+	assert.equal(sent.length, 1);
+	assert.deepEqual(
+		(await sql(e, "SELECT job_key,state FROM jobs ORDER BY due").all()).results,
+		[
+			{ job_key: "next", state: "done" },
+			{ job_key: "stuck", state: "failed" },
+		],
+	);
+});
+
+test("an export whose Worker always stops closes its run and notifies once", async () => {
+	const e = await fixture();
+	await seed(e, 11);
+	await job(e, "export:6", "export", { part: 1 }, 1).run();
+	let now = Date.now() + 10000;
+	const sent: string[] = [];
+	const send: SendBot = async (text, _keys, _callback, file) => {
+		sent.push(file ? "file" : text);
+	};
+	await drain(e, send, now, 3);
+	assert.deepEqual(sent, ["file", "file"]);
+	for (let n = 0; n < 3; n++) {
+		await claimAndStop(e, now);
+		now += 300000;
+	}
+	await drain(e, send, now, 5);
+	await drain(e, send, now + 300000, 5);
+	assert.deepEqual(sent.slice(2), ["ชุดสำรองไม่สมบูรณ์ กรุณาส่งออกใหม่"]);
+	assert.equal(
+		await sql(e, "SELECT status FROM export_runs").first("status"),
+		"failed",
+	);
+	assert.equal(
+		await sql(e, "SELECT count(payload) n FROM export_parts").first("n"),
+		0,
+	);
+	assert.equal(
+		await sql(e, "SELECT count(*) n FROM jobs WHERE state='pending'").first(
+			"n",
+		),
+		0,
+	);
+});
+
+test("a Worker stopped after completing a run does not report a false failure", async () => {
+	const e = await fixture();
+	await seed(e, 1);
+	await job(e, "export:9", "export", { part: 1 }).run();
+	const now = Date.now() + 10000;
+	const sent: string[] = [];
+	const send: SendBot = async (text, _keys, _callback, file) => {
+		sent.push(file ? "file" : text);
+	};
+	await drain(e, send, now, 20);
+	await sql(
+		e,
+		"UPDATE jobs SET state='pending',attempts=3,lease=1 WHERE job_key LIKE '%.finalize'",
+	).run();
+	await drain(e, send, now + 300000, 5);
+	assert.deepEqual(sent, ["file", "file", "file"]);
+	assert.equal(
+		await sql(e, "SELECT status FROM export_runs").first("status"),
+		"complete",
+	);
+});
+
+test("an export stopped before its first schedule still closes the run it opened", async () => {
+	const e = await fixture();
+	await seed(e, 1);
+	await job(e, "export:11", "export", { part: 1 }, 1).run();
+	await startExport(e, "export:11");
+	await sql(e, "UPDATE jobs SET attempts=3,lease=1").run();
+	const sent: string[] = [];
+	await drain(
+		e,
+		async (text) => {
+			sent.push(text);
+		},
+		Date.now() + 10000,
+		5,
+	);
+	assert.deepEqual(sent, ["ชุดสำรองไม่สมบูรณ์ กรุณาส่งออกใหม่"]);
+	assert.equal(
+		await sql(e, "SELECT status FROM export_runs").first("status"),
+		"failed",
 	);
 });

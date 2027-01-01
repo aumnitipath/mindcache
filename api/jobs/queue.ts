@@ -6,9 +6,15 @@ import {
 	telegram,
 } from "../integrations/telegram/transport";
 import { aiJob } from "./ai";
-import { exportJob } from "./export";
+import { abandonExport, exportJob } from "./export";
 import { enrich } from "./metadata";
 async function execute(e: Env, j: Job, send: SendBot) {
+	// A failed last attempt is closed below. Claiming it again means the Worker
+	// stopped before recording a result, so close it without running it again.
+	if (j.attempts > maxJobAttempts) {
+		await abandonExport(e, j);
+		throw new Invalid();
+	}
 	if (j.kind === "metadata") return enrich(e, JSON.parse(j.payload).id);
 	if (j.kind === "ai") return aiJob(e, j, send);
 	if (

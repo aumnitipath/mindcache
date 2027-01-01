@@ -210,6 +210,22 @@ async function nextPart(e: Env, j: Job, run: string, part: number) {
 	await schedule(e, j, run, jobs);
 }
 
+export async function abandonExport(e: Env, j: Job) {
+	if (j.kind !== "export" && j.kind !== "document") return;
+	const p = JSON.parse(j.payload) as Payload;
+	const run = await sql(
+		e,
+		"SELECT run_id,status FROM export_runs WHERE owner_id=? AND (run_id=? OR bot_key=?)",
+		owner(e),
+		p.run ?? null,
+		j.job_key,
+	).first<{ run_id: string; status: string }>();
+	if (!run) await notice(e, j, p.run ?? j.job_key.split(/[/.]/)[0]).run();
+	// Documents have a dependent job to report failure, as in exportJob.
+	else if (j.kind === "export" && run.status !== "complete")
+		await close(e, j, run.run_id, "failed");
+}
+
 export async function exportJob(e: Env, j: Job, send: SendBot) {
 	if (j.kind === "export_notice") return deliver(e, j, send, incomplete);
 	const p = JSON.parse(j.payload) as Payload;
