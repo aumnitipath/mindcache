@@ -1,4 +1,4 @@
-import type { Row } from "../../../shared/bookmarks";
+import type { Folder, Row } from "../../../shared/bookmarks";
 import { url } from "../../../shared/url";
 import {
 	button as btn,
@@ -41,6 +41,7 @@ export async function card(
 		messageId?: number;
 		menu?: "more" | "back";
 		showAI?: boolean;
+		folders?: Pick<Folder, "id" | "name">[];
 	} = {},
 ) {
 	const link = r.original_url ? original(r.original_url) : undefined;
@@ -78,8 +79,11 @@ export async function card(
 		.filter(Boolean)
 		.join("\n");
 
-	const b = (label: string, action: string) =>
-		btn(label, [action, r.id, r.version].join(":"));
+	const b = (label: string, action: string, ...extra: number[]) =>
+		btn(label, [action, r.id, r.version, ...extra].join(":"));
+	const moves = (options.folders ?? []).map((f) =>
+		b("📁 " + truncate(displayText(f.name), 24), "move", f.id),
+	);
 	const keys = r.deleted_at
 		? [[b("กู้คืน", "undo"), b("ลบถาวร", "purge")]]
 		: options.menu === "more"
@@ -100,6 +104,7 @@ export async function card(
 						b(r.is_read ? "ยังไม่อ่าน" : "อ่านแล้ว", "read"),
 						b("••• เพิ่มเติม", "more"),
 					],
+					...[moves.slice(0, 3), moves.slice(3)].filter((row) => row.length),
 				];
 	if (options.messageId) {
 		try {
