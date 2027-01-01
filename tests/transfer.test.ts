@@ -70,6 +70,35 @@ test("exact UTF-8 envelope, Thai, identical groups, expiration and safe re-previ
 	);
 });
 
+test("late import preview expires before its session and requires a new confirmation", async (t) => {
+	const { e, request } = await library();
+	const end = await sql(e, "SELECT expires FROM sessions").first<number>(
+		"expires",
+	);
+	assert.ok(end);
+	let now = end - 120_000;
+	t.mock.method(Date, "now", () => now);
+	const check = (id: number) => request("import", envelope([text(id)], false));
+	const write = (id: number) => request("import", envelope([text(id)], true));
+	const count = () => sql(e, "SELECT count(*) n FROM bookmarks").first("n");
+	assert.equal((await check(1)).status, 200);
+	assert.equal((await check(2)).status, 200);
+	now = end - 60_001;
+	assert.equal((await write(1)).status, 200);
+	now++;
+	assert.equal((await write(2)).status, 409);
+	assert.equal(await count(), 1);
+	assert.deepEqual(await (await check(2)).json(), { added: 1 });
+	assert.equal(await count(), 1);
+	assert.equal((await write(2)).status, 200);
+	assert.equal(await count(), 2);
+	assert.equal((await check(3)).status, 200);
+	now = end;
+	assert.equal((await write(3)).status, 401);
+	assert.equal((await check(3)).status, 401);
+	assert.equal(await count(), 2);
+});
+
 test("multiple web backup files round trip through the JSON v1 importer within the UTF-8 ceiling", async () => {
 	const parts: Blob[] = [];
 	const total = 1400;

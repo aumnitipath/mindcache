@@ -31,7 +31,7 @@ api.delete("/session", async (c) => {
 	await sql(
 		c.env,
 		"UPDATE sessions SET bearer=NULL,proof=NULL WHERE bearer=?",
-		c.get("digest"),
+		c.get("session").digest,
 	).run();
 	c.header(
 		"Set-Cookie",
@@ -81,7 +81,7 @@ api.post("/bookmarks", async (c) => {
 	const result = await captureBookmark(
 		c.env,
 		await body(c.req.raw, new TextDecoder("utf-8", { fatal: true })),
-		c.get("digest"),
+		c.get("session").digest,
 	);
 	if (!result) return c.body(null, 401);
 	return c.json(result, result.status === "added" ? 201 : 200);
@@ -157,6 +157,8 @@ api.post("/import", async (c) => {
 		e = c.env;
 	valid(version === 1 && typeof commit === "boolean");
 	const digest = await hash(JSON.stringify(items));
+	const { expires } = c.get("session");
+	if (Date.now() >= expires) return c.body(null, 401);
 	if (commit)
 		valid(
 			await sql(
@@ -168,14 +170,18 @@ api.post("/import", async (c) => {
 			).first(),
 		);
 	const added = await merge(e, items, commit);
-	if (!commit)
+	if (!commit) {
+		// Leave half the remaining session for another preview and confirmation.
+		const now = Date.now();
+		if (now >= expires) return c.body(null, 401);
 		await sql(
 			e,
 			"INSERT OR REPLACE INTO previews VALUES(?,?,?)",
 			owner(e),
 			digest,
-			Date.now() + 1800000,
+			now + Math.floor((expires - now) / 2),
 		).run();
+	}
 	return c.json({ added });
 });
 api.get("/export", async (c) => {

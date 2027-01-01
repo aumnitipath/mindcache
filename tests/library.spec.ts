@@ -1485,7 +1485,8 @@ test("D4 · expired preview checks only the remaining batches and reload skips c
 	const saved = new Set<string>();
 	const calls: string[] = [];
 	let expire = true,
-		disconnect = true;
+		disconnect = true,
+		sessionExpired = false;
 	await page.route("**/api/import", async (route) => {
 		const request = route.request();
 		const { items, commit } = request.postDataJSON() as {
@@ -1502,6 +1503,7 @@ test("D4 · expired preview checks only the remaining batches and reload skips c
 			disconnect = false;
 			return route.abort();
 		}
+		if (sessionExpired) return route.fulfill({ status: 401, json: {} });
 		const fresh = items.filter((i) => !saved.has(i.original_url));
 		if (commit) for (const item of fresh) saved.add(item.original_url);
 		return route.fulfill({ json: { added: fresh.length } });
@@ -1535,9 +1537,18 @@ test("D4 · expired preview checks only the remaining batches and reload skips c
 	await expect(page.getByText(/ดำเนินการไม่สำเร็จ/)).toBeVisible();
 	expect(saved.size).toBe(20);
 	expect(startup.slice(n)).not.toContain("GET /api/bookmarks");
+	sessionExpired = true;
+	await page.getByRole("button", { name: "ทำต่อ", exact: true }).click();
+	await expect(page.getByText(/เซสชันหมดอายุ/)).toBeVisible();
+	await expect(page.getByText(/เลือกไฟล์เดิม/)).toBeVisible();
+	await expect(page.locator("input[type=file]")).toHaveCount(0);
+	expect(saved.size).toBe(20);
+	await page.screenshot({ path: info.outputPath("import-expired.png") });
+	sessionExpired = false;
 	await page.reload();
 	await choose();
 	await expect(page.getByText(/ใหม่ 1 · ซ้ำ 20/)).toBeVisible();
+	expect(saved.size).toBe(20);
 	await confirm.click();
 	await expect(page.getByText("นำเข้าสำเร็จ")).toBeVisible();
 	expect(calls.slice(-4)).toEqual(["check0", "check10", "check20", "write20"]);

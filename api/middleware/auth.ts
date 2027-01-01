@@ -74,13 +74,12 @@ export async function login(e: Env, raw: string, proof?: string) {
 export async function authorize(e: Env, header: string) {
 	if (!/^Bearer [a-f0-9-]{72}$/.test(header)) return false;
 	const digest = await hash(header.slice(7));
-	return (await sql(
+	const expires = await sql(
 		e,
-		"SELECT 1 FROM sessions WHERE owner_id=? AND bearer=? AND expires>?",
+		"SELECT expires FROM sessions WHERE owner_id=? AND bearer=? AND expires>?",
 		owner(e),
 		digest,
 		Date.now(),
-	).first())
-		? digest
-		: false;
+	).first<number>("expires");
+	return expires === null ? false : { digest, expires };
 }

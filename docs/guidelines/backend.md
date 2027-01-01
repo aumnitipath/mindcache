@@ -19,7 +19,7 @@
 | GET หรือ PATCH /api/settings | คงข้อความ ai และเพิ่ม aiState จากการตรวจสิทธิ์เดียวกัน PATCH รองรับการปิด |
 | PATCH /api/bookmarks/:id | รับ `{version,patch}` คืนรายการจาก edit |
 | DELETE /api/session | ถอน bearer และ proof คืน `{ok:true}` |
-| POST /api/import | ขั้น commit คืน `{added}` |
+| POST /api/import | preview และ commit คืน `{added}` ผลตรวจแต่ละชุดมีอายุครึ่งหนึ่งของเวลาเซสชันที่เหลือตอนตรวจเสร็จ หากผลตรวจหมดอายุคืน 409 ให้ตรวจใหม่และยืนยันก่อนเขียน หากเซสชันหมดอายุคืน 401 ให้เข้าใหม่จาก Telegram |
 
 middleware ใช้ 401 เมื่อสิทธิ์ใช้ไม่ได้ และ 403 เมื่อ origin ผิด ส่วน onError คืน JSON `{error}` ด้วย 409 สำหรับ Invalid รวมข้อมูลผิดหรือ version เก่า และ 500 สำหรับข้อผิดพลาดอื่น webhook ใช้ 400 เมื่ออ่าน body ไม่สำเร็จ
 

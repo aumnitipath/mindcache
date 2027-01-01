@@ -2,7 +2,10 @@ import { Hono } from "hono";
 import { type Env, configured } from "../database/db";
 import { authorize, login } from "./auth";
 import { limited } from "../fetch";
-export const api = new Hono<{ Bindings: Env; Variables: { digest: string } }>();
+export const api = new Hono<{
+	Bindings: Env;
+	Variables: { session: { digest: string; expires: number } };
+}>();
 api.use("*", async (c, next) => {
 	c.header("Cache-Control", "no-store");
 	c.header("X-Content-Type-Options", "nosniff");
@@ -43,8 +46,8 @@ api.use("*", async (c, next) => {
 			return c.body(null, 401);
 		}
 	}
-	const digest = await authorize(c.env, c.req.header("Authorization") ?? "");
-	if (!digest) return c.body(null, 401);
-	c.set("digest", digest);
+	const session = await authorize(c.env, c.req.header("Authorization") ?? "");
+	if (!session) return c.body(null, 401);
+	c.set("session", session);
 	await next();
 });
