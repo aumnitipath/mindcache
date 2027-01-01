@@ -15,6 +15,16 @@ export function url(raw: string) {
 	valid(!u.username && !u.password && !raw.split(/[/?#]/)[2].includes("@"));
 	return u;
 }
+// Older sites encode paths in legacy charsets, and a bare % is common in slugs.
+// Replace only the bad bytes, so they cannot hide the rest from the checks.
+const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+function decode(text: string) {
+	return text.replace(/(?:%[0-9a-f]{2})+/gi, (run) =>
+		decoder.decode(
+			Uint8Array.from(run.slice(1).split("%"), (hex) => parseInt(hex, 16)),
+		),
+	);
+}
 export function sensitive(u: URL) {
 	return (
 		[...u.searchParams.keys()].some((k) =>
@@ -23,7 +33,7 @@ export function sensitive(u: URL) {
 			),
 		) ||
 		/\/(?:invite|private|login|reset|share|token)\/|[a-z0-9_-]{32,}/i.test(
-			decodeURIComponent(u.pathname),
+			decode(u.pathname),
 		)
 	);
 }
@@ -42,7 +52,7 @@ export function canonical(raw: string) {
 					.filter(
 						(pair) =>
 							!/^(utm_.*|fbclid|gclid)$/i.test(
-								decodeURIComponent(pair.split("=")[0]),
+								decode(pair.split("=")[0]),
 							),
 					);
 	return (

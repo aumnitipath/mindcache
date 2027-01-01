@@ -74,7 +74,6 @@ test("capture validates fields, bytes and owner even for a duplicate", async () 
 		{ url: "javascript:void(0)" },
 		{ url: "https://user@example.org" },
 		{ url: "https://invalid:port" },
-		{ url: "https://example.org/%ff" },
 		{ url: url.padEnd(2049, "x") },
 		{ url, note: null },
 		{ url, note: "ผิด\0รูป" },
@@ -352,4 +351,17 @@ test("metadata creates a rule folder only for an active, unlocked capture at wri
 	assert.equal((await get(e, 1)).folder_id, chosen);
 	assert.ok((await get(e, 2)).deleted_at);
 	assert.equal((await get(e, 3)).folder, "Development");
+});
+
+test("capture saves and deduplicates a URL whose percent encoding is not UTF-8", async () => {
+	const { request } = await library();
+	const input = { url: "https://example.org/%A1%D2%C3" };
+	const saved = await request("bookmarks", input);
+	assert.equal(saved.status, 201);
+	assert.equal(((await saved.json()) as { status: string }).status, "added");
+	assert.equal(
+		((await (await request("bookmarks", input)).json()) as { status: string })
+			.status,
+		"duplicate",
+	);
 });
