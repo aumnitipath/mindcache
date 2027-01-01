@@ -4,15 +4,15 @@
 
 สาขา `fix/v2-final-review` จาก develop ในเครื่อง `f4d15f153a591956cb25338676efd493fc9d47a0` ไม่ได้ fetch ใหม่ในรอบนี้ แก้สี่ข้อใน [รายงาน](V2-FINAL-REVIEW.md) ส่วน P3 ยังไม่แก้
 
-- **P2-1 บอตเงียบ:** [การ์ดและสรุปรายสัปดาห์](../api/integrations/telegram/transport.ts) ไม่ใส่ปุ่มลิงก์เมื่อ host ไม่มีจุด การ์ดที่ถูกปฏิเสธหนึ่งใบไม่หยุดใบถัดไป แต่ 429 และผลที่ไม่ทราบยังหยุดส่ง
-- **P2-2 คิวค้าง:** [คิว](../api/jobs/queue.ts) ปิดงานที่ Worker หยุดกลางทางครบสามครั้งเป็น failed โดยไม่รันซ้ำ ใช้หนึ่งรอบ cron ในการปิด งาน export ปิดรอบและแจ้งเจ้าของครั้งเดียว ถ้ารอบเสร็จไปแล้วจะไม่แจ้งผิด
-- **P2-3 export:** [0007](../migrations/0007_export_revision.sql) นับ revision เฉพาะข้อมูลในไฟล์สำรอง การตรวจลิงก์จึงไม่ทำให้รอบล้ม ข้อความในบอตแนะนำ Mini App และบอกเวลา จำนวนงานต่อส่วนยังเท่าเดิม 100 รายการยังใช้ราว 33 รอบ cron หรือ 2.8 ชั่วโมง และการแก้ข้อมูลในไฟล์สำรองระหว่างนั้นยังต้องเริ่มใหม่
+- **P2-1 บอตเงียบ:** [การ์ดและสรุปรายสัปดาห์](../api/integrations/telegram/transport.ts) ไม่ใส่ปุ่มลิงก์เมื่อ host ใน URL ดิบไม่มีจุด ถ้าการ์ดยังถูกปฏิเสธ บอตส่งข้อความยืนยันแบบไม่มีปุ่มแทนแล้วส่งใบถัดไปต่อ แต่ 429 และผลที่ไม่ทราบยังหยุดส่ง
+- **P2-2 คิวค้าง:** [คิว](../api/jobs/queue.ts) ปิดงานที่ Worker หยุดกลางทางครบสามครั้งเป็น failed โดยไม่รันซ้ำ ใช้หนึ่งรอบ cron ในการปิด งาน export ปิดรอบและแจ้งเจ้าของครั้งเดียว ถ้ารอบเสร็จไปแล้วจะไม่แจ้งผิด ถ้า D1 ล้มตอนปิดจะลองใหม่แบบจำกัดครั้ง
+- **P2-3 export:** [0007](../migrations/0007_export_revision.sql) นับ revision เฉพาะข้อมูลในไฟล์สำรอง การตรวจลิงก์ด้วย `/check` จึงไม่ทำให้รอบล้ม ข้อความในบอตแนะนำ Mini App และบอกเวลา จำนวนงานต่อส่วนยังเท่าเดิม 100 รายการยังใช้ราว 33 รอบ cron หรือ 2.8 ชั่วโมง **ข้อจำกัดที่เหลือ:** การบันทึกลิงก์ใหม่, RSS, การตั้งชื่ออัตโนมัติ, รายการหมดอายุ หรือการแก้ข้อมูลในไฟล์สำรองระหว่างนั้นยังทำให้ต้องเริ่มใหม่
 - **P2-4 URL:** [ตัวตรวจ](../shared/url.ts) รับ `%` นอก UTF-8 และยังตรวจ path ที่อ่อนไหวได้ เทียบกับโค้ดเดิมด้วย URL สุ่ม 300,000 แบบ ทุก URL ที่เดิมใช้ได้ให้ key และผลตรวจเท่าเดิม
 
 | ตรวจในสำเนาแยกที่ไม่มี `.dev.vars` | ผล |
 | --- | --- |
-| `pnpm check` | 154/154 เพิ่มจาก 138 |
-| `pnpm build` | ผ่านแบบ dry-run, Worker gzip 89.23 KiB |
+| `pnpm check` | 157/157 เพิ่มจาก 138 |
+| `pnpm build` | ผ่านแบบ dry-run, Worker gzip 89.33 KiB |
 | `pnpm test:e2e` | 66/66 desktop และ mobile |
 | release guards | 6/6 |
 | `wrangler d1 migrations apply --local` | 0001–0007 ผ่าน รอบสองไม่มีรายการค้าง |
@@ -20,17 +20,23 @@
 
 เทสต์เดิมสองจุดใช้ `https://example.org/%ff` เป็นตัวอย่างลิงก์ผิด ซึ่งตอนนี้บันทึกได้ตามที่ตั้งใจ จึงย้ายไปเป็นกรณีบันทึกสำเร็จและใช้ลิงก์ที่มีชื่อผู้ใช้แทนใน E2E
 
-ยังไม่ได้ตรวจ CI, Telegram จริง, CPU จริง และการตรวจอิสระโดย test-verifier กับ code-reviewer ไม่มีการ push, deploy หรือเปลี่ยนฐานจริง
+**ตรวจอิสระรอบแรกที่ `b84ff23`:** test-verifier ให้ผ่านทั้งห้าเกณฑ์ code-reviewer ให้ผ่านเมื่อแก้เพิ่ม ไม่พบ P0 หรือ P1
+
+- แก้แล้วใน `238343f` และ `2a07dc2`: ข้อความ `/export` ที่ไม่ได้บอกว่าการเพิ่มลิงก์ทำให้รอบล้ม, การตรวจ host หลังแปลงแทน URL ดิบ และรอบ export ที่ค้างเงียบเมื่อ D1 ล้มตอนปิดงาน
+- รับเป็นข้อจำกัด: งาน AI ที่เจ้าของกดเองแล้ว Worker หยุดครบสามครั้งจะปิดโดยไม่มีคำตอบ และฟีดเดิมที่มีลิงก์ `%` นอก UTF-8 อาจนำเข้ารายการเก่านั้นหนึ่งครั้งหลังอัปเกรด ไม่เกิน 20 รายการต่อฟีด ทั้งสองส่วนปิดเป็นค่าเริ่มต้น
+- มีมาก่อน ยังไม่แก้: ถ้า D1 ล้มตอนปิดรอบในความพยายามครั้งที่สามของงาน export ที่ไม่ได้ถูก Worker หยุด รอบยังค้างจนหมดอายุ 24 ชั่วโมงโดยไม่แจ้ง
+
+ยังไม่ได้ตรวจ CI, Telegram จริง และ CPU จริง ไม่มีการ push, deploy หรือเปลี่ยนฐานจริง
 
 **ย้อนกลับ:** ย้อน Worker ได้โดยคง 0007 ไว้ เพราะไม่มีตารางหรือคอลัมน์เปลี่ยน ลิงก์ที่บันทึกด้วย `%` นอก UTF-8 ยังอยู่ แต่ Worker รุ่นก่อนจะปฏิเสธเมื่อบันทึกซ้ำหรือนำเข้า
 
 **ร่าง PR เข้า develop:** `fix: resolve the four P2 findings from the V2 final review`
 
-- Keep the bot responding after saving links whose host has no dot, and keep sending the remaining cards when one is rejected
+- Keep the bot responding after saving links whose host has no dot, and confirm in plain text when Telegram still rejects a card
 - Close jobs whose Worker stopped three times instead of reclaiming them forever, and report a stopped export once
-- Add migration 0007 so only exported bookmark columns invalidate a running export. Apply it separately through the approved migration workflow
+- Add migration 0007 so only exported bookmark columns invalidate a running export. Adding bookmarks or editing exported fields still restarts it. Apply it separately through the approved migration workflow
 - Accept URLs whose percent encoding is not UTF-8 without changing existing bookmark keys
-- Local checks: 154/154 tests, build dry-run and 66/66 Playwright cases. Hosted CI and real Telegram are not verified
+- Local checks: 157/157 tests, build dry-run and 66/66 Playwright cases. Hosted CI and real Telegram are not verified
 
 
 ## Phase D4 · ประสิทธิภาพและงานเบื้องหลัง
