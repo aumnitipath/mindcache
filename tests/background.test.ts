@@ -5,6 +5,8 @@ import { job, sql } from "../api/database/db";
 import worker from "../api/index";
 import { automation, cron } from "../api/modules/automation/automation";
 import { Delivery } from "../api/integrations/telegram/transport";
+import { list, listPage } from "../api/modules/bookmarks/queries";
+import { backup } from "../api/modules/bookmarks/backup";
 
 const controller = { cron: "*/5 * * * *", scheduledTime: 1, noRetry() {} };
 
@@ -104,6 +106,67 @@ test("partial RSS preserves conditional requests, 429 delivery and duplicate pro
 	assert.equal(sent.length, 3);
 	await automation(e, "/rss", "list", send);
 	assert.match(sent[3], /ไม่เกิน 20/);
+});
+
+test("random selection and backup avoid scanning unrelated rows and preserve paths", async () => {
+	const e = await fixture();
+	await sql(
+		e,
+		"INSERT INTO folders VALUES(1,'123','แม่',NULL,1),(2,'123','ลูก',1,1),(3,'456','อื่น',NULL,1)",
+	).run();
+	await sql(
+		e,
+		"WITH RECURSIVE n(x) AS (SELECT 4 UNION ALL SELECT x+1 FROM n WHERE x<1000) INSERT INTO folders(owner_id,name) SELECT '123',x FROM n",
+	).run();
+	await sql(
+		e,
+		`WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<1000)
+	INSERT INTO bookmarks(owner_id,title,original_url,canonical_url,folder_id,created_at,stamp,deleted_at)
+	SELECT iif(x=999,'456','123'),'ชื่อ'||x,'https://good.com/'||x,x,iif(x=999,3,2),x,x,iif(x=1000,1,NULL) FROM n`,
+	).run();
+	const prepare = e.DB.prepare.bind(e.DB);
+	let reads = 0;
+	const measured = {
+		...e,
+		DB: new Proxy(e.DB, {
+			get(target, key) {
+				if (key !== "prepare") return Reflect.get(target, key);
+				return (s: string) => {
+					const statement = prepare(s);
+					return {
+						...statement,
+						bind(...args: unknown[]) {
+							const bound = statement.bind(...args);
+							return {
+								...bound,
+								first: bound.first.bind(bound),
+								async all<T>() {
+									const result = await bound.all<T>();
+									reads += result.meta.rows_read;
+									return result;
+								},
+							};
+						},
+					};
+				};
+			},
+		}),
+	};
+	const data = await backup(measured);
+	assert.equal(data.items.length, 10);
+	assert.ok(data.items.every((i) => i.path.join("/") === "แม่/ลูก"));
+	assert.ok(reads < 150, "backup reads " + reads);
+	reads = 0;
+	const random = await listPage(measured, { view: "random" });
+	assert.equal(random.items.length, 1);
+	assert.ok(random.items[0].id < 999);
+	assert.equal(random.hasMore, false);
+	assert.ok(reads < 150, "random reads " + reads);
+	assert.equal(
+		(await list(e, { view: "random", q: "ชื่อ998", folder: 2 }))[0].id,
+		998,
+	);
+	assert.deepEqual(await list(e, { view: "random", folder: 3 }), []);
 });
 
 test("webhook acknowledges first and reports rejected waitUntil work without private data", async (t) => {

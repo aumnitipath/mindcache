@@ -21,7 +21,7 @@ export async function ensureFolder(e: Env, path: string[]) {
 			),
 			sql(
 				e,
-				"SELECT id FROM folders WHERE owner_id=? AND name=? AND parent_id IS ?",
+				"SELECT id FROM folders WHERE owner_id=? AND name=? AND ifnull(parent_id,0)=ifnull(?,0)",
 				owner(e),
 				name,
 				parent,

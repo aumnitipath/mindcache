@@ -129,12 +129,37 @@ async function selectRows(e: Env, f: Filter, paged: boolean) {
 		query += " AND b.id<=?";
 		args.push(upper);
 	}
+	if (
+		f.view === "random" &&
+		!term &&
+		!f.tag &&
+		!f.folder &&
+		upper === undefined
+	) {
+		valid(!f.cursor);
+		// Seek from a random ID, skipping gaps via recent. Both endpoints are
+		// active IDs, so a nonempty library always has a successor.
+		return all<Stored & { rank?: number }>(
+			e,
+			`WITH bounds AS MATERIALIZED (
+				SELECT (SELECT id FROM bookmarks WHERE owner_id=? AND deleted_at IS NULL ORDER BY id LIMIT 1) lo,
+					(SELECT id FROM bookmarks WHERE owner_id=? AND deleted_at IS NULL ORDER BY id DESC LIMIT 1) hi
+			)
+			${projection} AND b.deleted_at IS NULL
+			AND b.id >= (SELECT lo+CAST(?*(hi-lo+1) AS INTEGER) FROM bounds)
+			ORDER BY b.id LIMIT 1`,
+			owner(e),
+			owner(e),
+			owner(e),
+			Math.random(),
+		);
+	}
 	if (term) {
 		// Score compact id/rank pairs once. Fetch full rows and tags only for this page.
 		query = `WITH needle(q) AS (SELECT lower(?)), scored AS MATERIALIZED (
 			SELECT b.id, ${searchRank(!!f.summary)} AS rank FROM needle,
 			bookmarks b WHERE b.owner_id=?${query}
-		), hits AS (SELECT id,rank FROM scored WHERE rank<3`;
+		), ${f.view === "random" ? "sample" : "hits"} AS (SELECT id,rank FROM scored WHERE rank<3`;
 		args.unshift(term);
 	} else query = source + query;
 	if (f.cursor && !legacy) {
@@ -144,11 +169,17 @@ async function selectRows(e: Env, f: Filter, paged: boolean) {
 		args.push(Number(parts[1]), Number(parts[1]), positive(Number(parts[2])));
 	}
 	const order = ranked ? "rank, id DESC" : "id DESC";
-	query +=
-		f.view === "random"
-			? " ORDER BY random() LIMIT 1"
-			: ` ORDER BY ${term ? order : "b.id DESC"} LIMIT ${paged ? 11 : 10}`;
-	if (f.view !== "random" && (!paged || legacyOffset)) {
+	if (f.view === "random") {
+		// Legacy filtered random requests may need a scan to find matches.
+		// Shuffle only a bounded set of matching IDs, never full bookmark rows.
+		query = term ? query : "WITH sample AS (SELECT b.id " + query;
+		query += ` ORDER BY ${term ? "id" : "b.id"} DESC LIMIT 64)
+			SELECT ${columns} ${source} AND b.id=(SELECT id FROM sample ORDER BY random() LIMIT 1)`;
+		args.push(owner(e));
+		return all<Stored & { rank?: number }>(e, query, ...args);
+	}
+	query += ` ORDER BY ${term ? order : "b.id DESC"} LIMIT ${paged ? 11 : 10}`;
+	if (!paged || legacyOffset) {
 		query += " OFFSET ?";
 		args.push(10 * (positive(f.page ?? 1) - 1));
 	}
@@ -180,7 +211,9 @@ export async function listPage(e: Env, f: Filter) {
 export const tags = (e: Env) =>
 	all<{ name: string }>(
 		e,
-		"SELECT DISTINCT name FROM tags JOIN bookmark_tags ON tag_id=tags.id WHERE owner_id=? ORDER BY name",
+		`SELECT name FROM tags WHERE owner_id=? AND EXISTS(
+			SELECT 1 FROM bookmark_tags WHERE tag_id=tags.id
+		) ORDER BY name`,
 		owner(e),
 	);
 export async function stats(e: Env) {

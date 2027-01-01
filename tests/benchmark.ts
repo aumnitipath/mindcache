@@ -6,6 +6,8 @@ import type { Item } from "../shared/bookmarks";
 import { migrate, migrations } from "./db";
 import { signed } from "./signed";
 
+// Reuse this driver against the D3 checkout with --before-d4.
+const beforeD4 = process.argv.includes("--before-d4");
 const sizes = [100, 1_000, 10_000];
 const warmups = 3;
 const rounds = 20;
@@ -295,6 +297,15 @@ async function benchmark(size: number) {
 			PUBLIC_BASE_URL: base,
 		};
 		const { folderCount, active } = await seed(env, size);
+		const retention = await db
+			.prepare(`SELECT
+			(SELECT count(*) FROM jobs) jobs,
+			(SELECT count(*) FROM processed_updates) processed_updates,
+			(SELECT count(*) FROM delivery_log) delivery_log,
+			(SELECT count(*) FROM opens) opens,
+			(SELECT count(*) FROM feed_items) feed_items,
+			(SELECT count(*) FROM ai_cache) ai_cache`)
+			.first();
 		const login = await app.request(
 			base + "/api/session",
 			{ method: "POST", headers: { Origin: base }, body: signed() },
@@ -345,8 +356,7 @@ VALUES(?,?,'shortcut:save',?,?)`,
 							assert.equal((value as unknown[]).length, folderCount),
 						),
 						request("/api/tags"),
-						request("/api/stats"),
-						request("/api/bookmarks"),
+						request("/api/bookmarks?paged=1&view=library&rediscovery=1"),
 					]);
 				},
 			},
@@ -405,9 +415,17 @@ VALUES(?,?,'shortcut:save',?,?)`,
 			{
 				name: "settings-view",
 				async run(request) {
+					await request("/api/settings");
+				},
+			},
+			{
+				name: "refresh-after-favorite",
+				async run(request) {
 					await Promise.all([
-						request("/api/settings"),
-						request("/api/bookmarks?view=settings"),
+						...(beforeD4
+							? [request("/api/folders"), request("/api/tags")]
+							: []),
+						request("/api/bookmarks?paged=1&view=library&rediscovery=1"),
 					]);
 				},
 			},
@@ -532,6 +550,7 @@ VALUES(?,?,'shortcut:save',?,?)`,
 
 		const reports = [];
 		for (const scenario of scenarios) {
+			console.error(size, scenario.name);
 			const samples = [];
 			for (let iteration = 0; iteration < warmups + rounds; iteration++) {
 				await scenario.setup?.(iteration);
@@ -597,7 +616,7 @@ VALUES(?,?,'shortcut:save',?,?)`,
 		}
 
 		assert.equal(blocked.length, 0, "unexpected network calls");
-		return { size, folderCount, deepPage, reports };
+		return { size, folderCount, deepPage, retention, reports };
 	} finally {
 		globalThis.fetch = realFetch;
 		await mf.dispose();
