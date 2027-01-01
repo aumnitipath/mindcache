@@ -14,7 +14,7 @@ import {
 } from "../api/modules/bookmarks/export";
 import { backup, csv } from "../api/modules/bookmarks/backup";
 import { merge } from "../api/modules/bookmarks/writes";
-import { fixture } from "./db";
+import { fixture, migrate, migrations } from "./db";
 
 const item = (id: number): Item => ({
 	original_url: "https://fixture.example/" + id,
@@ -524,6 +524,78 @@ test("an export whose Worker always stops closes its run and notifies once", asy
 	);
 });
 
+test("only exported bookmark fields invalidate a run", async () => {
+	const e = await fixture();
+	await seed(e, 11);
+	const revision = () =>
+		sql(e, "SELECT rev FROM library_revision WHERE owner_id='123'").first<number>(
+			"rev",
+		);
+	const before = await revision();
+	for (const change of [
+		"misses=1,link_status='ปกติ'",
+		"expire_at=9",
+		"public_title='เว็บ',description='คำอธิบาย'",
+		"version=version+1,stamp=stamp||'x'",
+		"title_locked=1-title_locked,folder_locked=1-folder_locked",
+		"title=title",
+	])
+		await sql(e, `UPDATE bookmarks SET ${change} WHERE id=1`).run();
+	assert.equal(await revision(), before);
+
+	const other = await sql(
+		e,
+		"INSERT INTO folders(owner_id,name) VALUES('123','ปลายทาง') RETURNING id",
+	).first<number>("id");
+	for (const change of [
+		"original_url='https://fixture.example/new'",
+		"capture_source='ios_shortcut'",
+		"original_content='ข้อความ'",
+		"title='ใหม่'",
+		"note='ใหม่'",
+		"folder_id=" + other,
+		"favorite=1-favorite",
+		"is_read=1-is_read",
+		"created_at=created_at+1",
+		"deleted_at=iif(deleted_at IS NULL,5,NULL)",
+		"summary=NULL",
+	]) {
+		const last = Number(await revision());
+		await sql(e, `UPDATE bookmarks SET ${change} WHERE id=1`).run();
+		assert.equal(await revision(), last + 1, change);
+	}
+	const last = Number(await revision());
+	await sql(e, "UPDATE bookmarks SET owner_id='456' WHERE id=1").run();
+	assert.equal(await revision(), last + 1);
+	assert.equal(
+		await sql(
+			e,
+			"SELECT rev FROM library_revision WHERE owner_id='456'",
+		).first("rev"),
+		1,
+	);
+});
+
+test("a link check during a bot export still delivers the complete backup", async () => {
+	const e = await fixture();
+	await seed(e, 11);
+	await job(e, "export:8", "export", { part: 1 }).run();
+	const now = Date.now() + 10000;
+	const files: string[] = [];
+	const send: SendBot = async (text, _keys, _callback, file) => {
+		files.push(file ?? text);
+	};
+	await drain(e, send, now, 1);
+	await sql(e, "UPDATE bookmarks SET misses=1,link_status='ไม่พบครั้งแรก'").run();
+	await drain(e, send, now, 20);
+	assert.equal(files.length, 5);
+	assert.match(files[4], /manifest\.txt$/);
+	assert.equal(
+		await sql(e, "SELECT status FROM export_runs").first("status"),
+		"complete",
+	);
+});
+
 test("a Worker stopped after completing a run does not report a false failure", async () => {
 	const e = await fixture();
 	await seed(e, 1);
@@ -565,5 +637,26 @@ test("an export stopped before its first schedule still closes the run it opened
 	assert.equal(
 		await sql(e, "SELECT status FROM export_runs").first("status"),
 		"failed",
+	);
+});
+
+test("upgrading from 0006 keeps rows, the revision and a run that is already open", async () => {
+	const e = await fixture(6);
+	await seed(e, 11);
+	const first = await exportPage(e);
+	const read = async () => [
+		(await sql(e, "SELECT * FROM bookmarks ORDER BY id").all()).results,
+		(await sql(e, "SELECT * FROM library_revision").all()).results,
+		(await sql(e, "SELECT * FROM export_runs").all()).results,
+	];
+	const before = await read();
+	await migrate(e.DB, migrations.slice(6));
+	assert.deepEqual(await read(), before);
+	await sql(e, "UPDATE bookmarks SET misses=1").run();
+	const last = await exportPage(e, first.run, 2);
+	assert.equal(last.manifest?.items, 11);
+	assert.deepEqual(
+		(await sql(e, "PRAGMA foreign_key_check").all()).results,
+		[],
 	);
 });

@@ -239,7 +239,9 @@ async function handle(
 		}
 		case "/export":
 			await job(e, "export:" + u.update_id, "export", { part: 1 }).run();
-			return send("กำลังจัดไฟล์ JSON และ CSV");
+			return send(
+				"กำลังจัดไฟล์ JSON และ CSV คลังใหญ่อาจใช้หลายชั่วโมง และต้องส่งออกใหม่ถ้าแก้รายการระหว่างนี้ หากต้องการไฟล์ทันที เปิด Mini App แล้วเลือกส่งออก JSON ในตั้งค่า",
+			);
 		case "/remind":
 		case "/reminders":
 		case "/digest":

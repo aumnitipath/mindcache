@@ -121,7 +121,7 @@ export function Settings({ changed }: { changed: () => void }) {
 		const downloads = await exportData(controller.signal);
 		if (controller.signal.aborted) return;
 		if (!downloads.length) {
-			setMessage("ไฟล์เกิน 16 MB กรุณาส่ง /export ใน Telegram เพื่อรับไฟล์แยกส่วน");
+			setMessage("ไฟล์เกิน 16 MB กรุณาส่ง /export ใน Telegram เพื่อรับไฟล์แยกส่วน อาจใช้หลายชั่วโมงและควรงดแก้รายการจนกว่าจะเสร็จ");
 			return;
 		}
 		if (downloads.length === 1) save(downloads[0], "mindcache.json");
