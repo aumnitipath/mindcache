@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { app } from "../api/index";
 import { fixture } from "./db";
-import { metadata, publicFetch } from "../api/fetch";
+import { metadata, permitted, publicFetch } from "../api/fetch";
 import { sql } from "../api/database/db";
 import { parse } from "../api/url";
 import { save } from "../api/modules/bookmarks/writes";
@@ -38,9 +38,6 @@ test("redirect validation, DNS, MIME and stream limits", async () => {
 			headers: { location: "http://localhost" },
 		}),
 		new Response("image"),
-		new Response("a".repeat(132000), {
-			headers: { "content-type": "text/html" },
-		}),
 	]) {
 		await assert.rejects(
 			publicFetch("https://good.com", "good.com", {}, async (u) =>
@@ -54,4 +51,41 @@ test("redirect validation, DNS, MIME and stream limits", async () => {
 		metadata('<title>A</title><meta property="og:title" content="B">').title,
 		"B",
 	);
+});
+
+test("a long page is cut at the limit but a long feed is refused", async () => {
+	const read = (type: string, kind: "html" | "feed") =>
+		publicFetch(
+			"https://good.com",
+			"good.com",
+			{},
+			async (u) =>
+				u.includes("dns-query")
+					? Response.json({ Status: 0, Answer: [{ type: 1, data: "8.8.8.8" }] })
+					: new Response("<title>ก</title>" + "a".repeat(200000), {
+							headers: { "content-type": type },
+						}),
+			4000,
+			kind,
+		);
+	const { text } = await read("text/html", "html");
+	assert.equal(new TextEncoder().encode(text).length, 128 * 1024);
+	assert.equal(metadata(text).title, "ก");
+	await assert.rejects(read("text/xml", "feed"), /size/);
+});
+
+test("the wildcard opens public hosts and keeps every other fetch rule", () => {
+	assert.equal(permitted("https://a.com/x", "*").hostname, "a.com");
+	assert.throws(() => permitted("https://a.com/x", ""));
+	assert.throws(() => permitted("https://a.com/x", "*.com"));
+	for (const raw of [
+		"http://a.com/",
+		"https://localhost/",
+		"https://10.0.0.1/",
+		"https://db.internal/",
+		"https://a.com:8443/",
+		"https://a.com/?token=1",
+		"https://a.com/reset/1",
+	])
+		assert.throws(() => permitted(raw, "*"), Error, raw);
 });

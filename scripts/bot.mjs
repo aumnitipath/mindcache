@@ -104,6 +104,7 @@ export async function manage(action, vars, call, ask, check = health) {
 		digest: "สรุปรายสัปดาห์",
 		rss: "จัดการฟีด",
 		check: "ตรวจลิงก์",
+		describe: "หาคำอธิบายให้ลิงก์เก่า",
 		expire: "ตั้งวันหมดอายุ",
 		trash: "ถังขยะ",
 		restore: "กู้คืน",

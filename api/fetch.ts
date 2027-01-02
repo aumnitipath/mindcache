@@ -10,19 +10,19 @@ export function permitted(raw: string, allow: string) {
 				u.hostname,
 			),
 	);
-	valid(
-		allow
-			.toLowerCase()
-			.split(",")
-			.map((x) => x.trim())
-			.includes(u.hostname),
-	);
+	// "*" lets the owner opt in to every public host. All other checks still apply.
+	const hosts = allow
+		.toLowerCase()
+		.split(",")
+		.map((x) => x.trim());
+	valid(hosts.includes("*") || hosts.includes(u.hostname));
 	return u;
 }
 export async function limited(
 	body: ReadableStream<Uint8Array> | null,
 	max: number,
 	decoder = new TextDecoder(),
+	cut = false,
 ) {
 	valid(body);
 	const reader = body.getReader();
@@ -34,7 +34,8 @@ export async function limited(
 		size += value.byteLength;
 		if (size > max) {
 			void reader.cancel();
-			throw Error("size");
+			if (!cut) throw Error("size");
+			return text + decoder.decode(value.subarray(0, max - size));
 		}
 		text += decoder.decode(value, { stream: true });
 	}
@@ -100,7 +101,11 @@ export async function publicFetch(
 				signal,
 				redirect: "manual",
 				credentials: "omit",
-				headers: i ? {} : headers,
+				headers: {
+					// Many sites refuse a request that does not name its client.
+					...(kind === "html" && { "user-agent": "MindCache/1.0 link preview" }),
+					...(i ? {} : headers),
+				},
 				method: kind === "check" ? "HEAD" : "GET",
 			});
 			if ([301, 302, 303, 307, 308].includes(r.status)) {
@@ -134,7 +139,13 @@ export async function publicFetch(
 			return {
 				status: r.status,
 				headers: r.headers,
-				text: await limited(r.body, 128 * 1024),
+				text: await limited(
+					r.body,
+					128 * 1024,
+					undefined,
+					// Title and description sit in <head>, so the start of a page is enough.
+					kind === "html",
+				),
 			};
 		}
 		throw Error("redirect");

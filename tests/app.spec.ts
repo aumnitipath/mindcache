@@ -173,7 +173,11 @@ test("direct browser, Telegram session, bot changes, pagination, import and relo
 		await expect(reading.getByRole("button", { name: "แสดง" })).toBeVisible();
 		await reading.getByRole("button", { name: "แสดง" }).click();
 		await expect(reading.getByRole("link")).toHaveCount(2);
-		await page.getByText("คู่มือ 10", { exact: true }).click();
+		await page
+			.locator("article")
+			.filter({ has: page.getByText("คู่มือ 10", { exact: true }) })
+			.getByRole("button", { name: /^แก้ไข/ })
+			.click();
 		await page.getByRole("dialog").getByLabel("โน้ต").fill("แก้จากแอป");
 		const related = page.getByRole("region", { name: "รายการที่เกี่ยวข้อง" });
 		await expect(related.getByText("แท็กเดียวกัน #อ่าน")).toHaveCount(3);

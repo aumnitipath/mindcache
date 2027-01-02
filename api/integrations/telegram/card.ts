@@ -1,4 +1,5 @@
 import type { Folder, Row } from "../../../shared/bookmarks";
+import { quickFolders } from "../../modules/folders/tree";
 import { url } from "../../../shared/url";
 import {
 	button as btn,
@@ -50,7 +51,7 @@ export async function card(
 		displayText(r.title) || host || (r.original_url ? "บุ๊กมาร์ก" : "ข้อความ");
 	const folder = displayText(r.folder);
 	const note = displayText(r.note);
-	const summary = displayText(r.summary ?? "");
+	const summary = displayText(r.summary || r.description || "");
 	const excerpt =
 		note ||
 		(!r.original_url ? displayText(r.original_content ?? "") : "") ||
@@ -81,9 +82,19 @@ export async function card(
 
 	const b = (label: string, action: string, ...extra: number[]) =>
 		btn(label, [action, r.id, r.version, ...extra].join(":"));
-	const moves = (options.folders ?? []).map((f) =>
-		b("📁 " + truncate(displayText(f.name), 24), "move", f.id),
-	);
+	const shown = new Set(options.folders?.map((f) => f.name.toLowerCase()));
+	const moves = options.folders
+		? [
+				...options.folders.map((f) =>
+					b("📁 " + truncate(displayText(f.name), 24), "move", f.id),
+				),
+				...quickFolders.flatMap(([icon, name], i) =>
+					shown.has(name.toLowerCase())
+						? []
+						: [b(icon + " " + name, "quick", i + 1)],
+				),
+			]
+		: [];
 	const keys = r.deleted_at
 		? [[b("กู้คืน", "undo"), b("ลบถาวร", "purge")]]
 		: options.menu === "more"
@@ -104,7 +115,9 @@ export async function card(
 						b(r.is_read ? "ยังไม่อ่าน" : "อ่านแล้ว", "read"),
 						b("••• เพิ่มเติม", "more"),
 					],
-					...[moves.slice(0, 3), moves.slice(3)].filter((row) => row.length),
+					...Array.from({ length: Math.ceil(moves.length / 3) }, (_, i) =>
+						moves.slice(i * 3, i * 3 + 3),
+					),
 				];
 	if (options.messageId) {
 		try {
