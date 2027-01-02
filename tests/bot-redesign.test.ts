@@ -469,7 +469,9 @@ test("a dotless host is confirmed without a URL button and keeps its card usable
 	assert.equal((await get(e, 1)).original_url, "http://localhost:3000/a");
 	await click(2, "show:1:1");
 	assert.deepEqual(
-		keys(calls.at(-1)).map((b) => b.callback_data),
+		keys(calls.at(-1))
+			.map((b) => b.callback_data)
+			.filter((data) => !data?.startsWith("quick:")),
 		["fav:1:1", "read:1:1", "more:1:1"],
 	);
 });

@@ -8,6 +8,8 @@ import {
 import { aiJob } from "./ai";
 import { abandonExport, exportJob } from "./export";
 import { enrich } from "./metadata";
+import { show } from "../integrations/telegram/bot";
+import { get } from "../modules/bookmarks/queries";
 async function execute(e: Env, j: Job, send: SendBot) {
 	// A failed last attempt is closed below. Claiming it again means the Worker
 	// stopped before recording a result, so close it without running it again.
@@ -15,7 +17,15 @@ async function execute(e: Env, j: Job, send: SendBot) {
 		await abandonExport(e, j);
 		throw new Invalid();
 	}
-	if (j.kind === "metadata") return enrich(e, JSON.parse(j.payload).id);
+	if (j.kind === "metadata") {
+		const { id, message } = JSON.parse(j.payload);
+		if (!(await enrich(e, id)) || !message) return;
+		// The page is already stored. A card that cannot be edited must not repeat it.
+		await show(e, send, await get(e, id), "บันทึกแล้ว", {
+			messageId: message,
+		}).catch(() => {});
+		return;
+	}
 	if (j.kind === "ai") return aiJob(e, j, send);
 	if (
 		j.kind === "export_notice" ||

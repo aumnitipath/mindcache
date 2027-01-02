@@ -18,6 +18,7 @@ export type Row = {
 	deleted_at: number | null;
 	created_at: number;
 	summary: string | null;
+	description?: string | null;
 	link_status?: string | null;
 };
 
