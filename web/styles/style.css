@@ -6,19 +6,19 @@
 		"Noto Sans Thai",
 		sans-serif;
 	color-scheme: dark;
-	--base: #0d1417;
-	--panel: #151f23;
-	--raised: #1b292e;
-	--ink: #edf5f3;
-	--muted: #afc2c2;
-	--accent: #8ce6c4;
-	--accent-ink: #10231d;
-	--wash: #243a37;
-	--line: #304247;
-	--control-line: #708c90;
+	--base: #0f172a;
+	--panel: #192134;
+	--raised: #1f2a44;
+	--ink: #f1f5f9;
+	--muted: #a9b8d0;
+	--accent: #60a5fa;
+	--accent-ink: #0f172a;
+	--wash: #1c315a;
+	--line: #2b3a58;
+	--control-line: #6b80a6;
 	--gold: #ffc779;
 	--danger: #ffaca8;
-	--scrim: #03090bb8;
+	--scrim: #050a16b8;
 	--radius: 14px;
 	--safe-top: max(
 		env(safe-area-inset-top),
@@ -46,19 +46,19 @@
 
 [data-theme="light"] {
 	color-scheme: light;
-	--base: #f1f5f4;
+	--base: #f8fafc;
 	--panel: #ffffff;
-	--raised: #e6f0ed;
-	--ink: #172725;
-	--muted: #49615f;
-	--accent: #11644f;
+	--raised: #e9eff8;
+	--ink: #1e293b;
+	--muted: #475569;
+	--accent: #1d4ed8;
 	--accent-ink: #ffffff;
-	--wash: #d8ede5;
-	--line: #cddeda;
-	--control-line: #667f7b;
+	--wash: #dbeafe;
+	--line: #cbd8ea;
+	--control-line: #64789a;
 	--gold: #855608;
 	--danger: #a12f25;
-	--scrim: #111e246b;
+	--scrim: #0f172a6b;
 }
 
 svg {
@@ -604,14 +604,14 @@ main {
 	background: var(--accent);
 	border-radius: 50%;
 }
-.open-link {
+.card-action {
 	margin-left: auto;
 	color: var(--accent);
 	font-weight: 650;
 	white-space: nowrap;
 	padding-inline: 7px;
 }
-.open-link svg {
+.card-action svg {
 	width: 16px;
 	height: 16px;
 }
