@@ -13,6 +13,7 @@ import { edit, save } from "../../modules/bookmarks/writes";
 import {
 	ensureFolder,
 	folders,
+	quickFolder,
 	recentFolders,
 } from "../../modules/folders/tree";
 import {
@@ -28,6 +29,7 @@ import type { Row } from "../../../shared/bookmarks";
 import { type Env, job, owner, settings, sql } from "../../database/db";
 import { Invalid, positive, str, valid } from "../../../shared/validation";
 import { parse, type Message } from "../../url";
+import { describeAll, trackCard } from "../../jobs/metadata";
 import { manageShortcut } from "../../modules/shortcut/save";
 import {
 	button as btn,
@@ -47,10 +49,10 @@ type Update = {
 	};
 };
 const help =
-	"ส่งลิงก์ http/https ได้ครั้งละ 5 รายการ พร้อมโน้ตและ #แท็ก ถ้าแท็กตรงกับชื่อหมวดจะเข้าหมวดนั้นเลย ระวังลิงก์ส่วนตัวและ URL ที่มีรหัสลับ\n/list /search คำ /folder /tags /fav /unread /random /stats /export /cancel\n/app /remind id YYYY-MM-DD HH:mm /reminders /digest on|off /rss add URL หมวด /rss list /rss remove id /check /expire id YYYY-MM-DD /trash /restore id /automation on|off|status\n/ai status | on | off | auto on | auto off\nAI จะส่งเฉพาะชื่อและคำอธิบายสาธารณะให้ผู้ให้บริการภายนอกเมื่อเปิด คำขอที่ส่งแล้วอาจมีค่าใช้จ่าย";
+	"ส่งลิงก์ http/https ได้ครั้งละ 5 รายการ พร้อมโน้ตและ #แท็ก ถ้าแท็กตรงกับชื่อหมวดจะเข้าหมวดนั้นเลย ระวังลิงก์ส่วนตัวและ URL ที่มีรหัสลับ\n/list /search คำ /folder /tags /fav /unread /random /stats /export /cancel\n/app /remind id YYYY-MM-DD HH:mm /reminders /digest on|off /rss add URL หมวด /rss list /rss remove id /check /describe /expire id YYYY-MM-DD /trash /restore id /automation on|off|status\n/ai status | on | off | auto on | auto off\nAI จะส่งเฉพาะชื่อและคำอธิบายสาธารณะให้ผู้ให้บริการภายนอกเมื่อเปิด คำขอที่ส่งแล้วอาจมีค่าใช้จ่าย";
 // An unsorted bookmark offers folders on its card. The buttons are optional, so a
 // failed lookup must not hide the card that confirms a save.
-async function show(
+export async function show(
 	e: Env,
 	send: SendBot,
 	r: Row,
@@ -60,7 +62,7 @@ async function show(
 	const choices =
 		r.folder === "Inbox" && !r.deleted_at && options?.menu !== "more"
 			? await recentFolders(e, r.folder_id).catch(() => [])
-			: [];
+			: undefined;
 	return card(send, r, prefix, { ...options, folders: choices });
 }
 async function page(e: Env, send: SendBot, f: Filter, number = 1) {
@@ -91,7 +93,10 @@ async function callback(
 	await send("", undefined, q.id).catch(() => {});
 	valid(isCallbackData(q.data));
 	const [action, key, v, destination, ...extra] = q.data.split(":");
-	valid(!extra.length && (destination !== undefined) === (action === "move"));
+	valid(
+		!extra.length &&
+			(destination !== undefined) === ["move", "quick"].includes(action),
+	);
 	if (action === "enable") {
 		valid(key && v === undefined);
 		const consent = await readContext(e, "consent", key);
@@ -145,14 +150,18 @@ async function callback(
 			showAI:
 				action === "more" && Boolean(r.original_url) && (await aiState(e)).enabled,
 		});
-	if (action === "move")
+	if (action === "move" || action === "quick") {
+		const choice = positive(Number(destination));
 		return show(
 			e,
 			send,
-			await edit(e, r, { folder_id: positive(Number(destination)) }),
+			await edit(e, r, {
+				folder_id: action === "quick" ? await quickFolder(e, choice) : choice,
+			}),
 			"จัดหมวดแล้ว",
 			{ messageId },
 		);
+	}
 	if (["folder", "tags", "note", "title"].includes(action)) {
 		await beginEdit(e, { action, id, version });
 		return send(
@@ -271,6 +280,8 @@ async function handle(
 			return send(
 				"กำลังจัดไฟล์ JSON และ CSV คลังใหญ่อาจใช้หลายชั่วโมง และต้องส่งออกใหม่ถ้าเพิ่มหรือแก้รายการระหว่างนี้ หากต้องการไฟล์ทันที เปิด Mini App แล้วเลือกส่งออก JSON ในตั้งค่า",
 			);
+		case "/describe":
+			return send(await describeAll(e, u.update_id));
 		case "/remind":
 		case "/reminders":
 		case "/digest":
@@ -347,12 +358,15 @@ async function handle(
 		const plain = status + " · #" + row.id + " เปิดดูได้ใน Mini App";
 		// The bookmark is saved, so a refused card is confirmed in plain text and
 		// never hides the next link. Rate limits and unknown results still stop.
-		await show(e, send, row, status)
+		const sent = await show(e, send, row, status)
 			.catch((err) => {
 				onlyRejected(err);
 				return send(plain);
 			})
 			.catch(onlyRejected);
+		// The card was sent before the page was read, so let that job refresh it.
+		if (added && typeof sent === "number")
+			await trackCard(e, row.id, sent).catch(() => {});
 	}
 	if (saved.length && p.skipped)
 		await send("ข้าม " + p.skipped + " ลิงก์ เกิน 5 รายการ");

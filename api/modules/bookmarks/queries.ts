@@ -22,6 +22,7 @@ export function decode(r: Stored): Row {
 		deleted_at,
 		created_at,
 		summary,
+		description,
 		link_status,
 	} = r;
 	return {
@@ -40,6 +41,7 @@ export function decode(r: Stored): Row {
 		deleted_at,
 		created_at,
 		summary,
+		description,
 		link_status,
 		tags: JSON.parse(r.tags),
 	};

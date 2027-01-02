@@ -120,7 +120,9 @@ export function EditSheet({
 						/>
 					</label>
 					{editing.link_status && <p>ตรวจลิงก์ · {editing.link_status}</p>}
-					{editing.summary && <p>จากข้อมูลหน้าเว็บ · {editing.summary}</p>}
+					{(editing.summary || editing.description) && (
+						<p>จากข้อมูลหน้าเว็บ · {editing.summary || editing.description}</p>
+					)}
 					{editing.deleted_at === null && <RelatedBookmarks id={editing.id} />}
 				</div>
 				{(error || validation) && (

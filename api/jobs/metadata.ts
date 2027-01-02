@@ -48,4 +48,36 @@ WHERE id=? AND owner_id=? AND deleted_at IS NULL`,
 		),
 	]);
 	if (updated.meta.changes) await queueAI(e, "auto:" + id, id, true);
+	return !!updated.meta.changes;
+}
+// Remember which Telegram card shows a bookmark whose page is still unread.
+export function trackCard(e: Env, id: number, message: number) {
+	return sql(
+		e,
+		`UPDATE jobs SET payload=json_set(payload,'$.message',?)
+WHERE owner_id=? AND state='pending' AND kind='metadata' AND json_extract(payload,'$.id')=?`,
+		message,
+		owner(e),
+		id,
+	).run();
+}
+// Older links were saved while page reading was off. Spread them one per cron
+// tick, so links saved in the meantime and other jobs still run first.
+export async function describeAll(e: Env, update: number, now = Date.now()) {
+	if (e.LOCAL_ONLY || !e.FETCH_ALLOWLIST)
+		return "ยังไม่ได้เปิดการอ่านหน้าเว็บ ตั้งค่า FETCH_ALLOWLIST ก่อน";
+	const { meta } = await sql(
+		e,
+		`INSERT OR IGNORE INTO jobs(job_key,owner_id,kind,payload,due)
+SELECT 'describe:'||?||':'||id,owner_id,'metadata',json_object('id',id),?+300000*(row_number() OVER (ORDER BY id DESC)-1)
+FROM bookmarks b WHERE owner_id=? AND deleted_at IS NULL AND original_url<>'' AND public_title IS NULL
+AND NOT EXISTS(SELECT 1 FROM jobs j WHERE j.owner_id=b.owner_id AND j.state='pending' AND j.kind='metadata' AND json_extract(j.payload,'$.id')=b.id)
+ORDER BY id DESC LIMIT 100`,
+		update,
+		now,
+		owner(e),
+	).run();
+	return meta.changes
+		? `กำลังหาคำอธิบายให้ ${meta.changes} ลิงก์ ทำทีละลิงก์ทุก 5 นาที บางเว็บอาจไม่ให้อ่าน`
+		: "ไม่มีลิงก์ที่ต้องหาคำอธิบายเพิ่ม";
 }

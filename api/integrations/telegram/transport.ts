@@ -12,7 +12,7 @@ export type SendBot = (
 	callback?: string,
 	file?: string,
 	edit?: { messageId: number; markupOnly?: boolean },
-) => Promise<void>;
+) => Promise<unknown>;
 const encoder = new TextEncoder();
 const segmenter = new Intl.Segmenter("th", { granularity: "grapheme" });
 
@@ -95,6 +95,7 @@ export function telegram(e: Env): SendBot {
 				error_code: number;
 				description?: string;
 				parameters?: { retry_after: number };
+				result?: { message_id?: number };
 			};
 			if (edit && r.status === 400 && result.error_code === 400) {
 				const reason =
@@ -117,6 +118,7 @@ export function telegram(e: Env): SendBot {
 								Math.max(60, Number(result.parameters?.retry_after) || 60)
 						: "rejected",
 				);
+			return result.result?.message_id;
 		} catch (err) {
 			throw err instanceof Delivery ? err : new Delivery("unknown");
 		}

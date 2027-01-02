@@ -1,4 +1,4 @@
-import { Check, ExternalLink, FileText, Star } from "lucide-react";
+import { Check, FileText, Pencil, Star } from "lucide-react";
 import type { Patch, Row } from "../../../shared/bookmarks";
 import { api } from "../../services/client";
 import { tg } from "../../services/telegram";
@@ -21,7 +21,17 @@ export function BookmarkCard({
 }) {
 	const host = row.original_url ? new URL(row.original_url).hostname : "ข้อความ";
 	const note =
-		row.note || row.summary || row.original_content || row.original_url;
+		row.note ||
+		row.summary ||
+		row.description ||
+		row.original_content ||
+		row.original_url;
+	const content = (
+		<>
+			<strong id={"title-" + row.id}>{row.title}</strong>
+			{note && note !== row.title && <span>{note}</span>}
+		</>
+	);
 	return (
 		<article
 			className="bookmark"
@@ -62,18 +72,37 @@ export function BookmarkCard({
 					</button>
 				)}
 			</div>
-			<button
-				type="button"
-				className="detail"
-				aria-labelledby={"title-" + row.id}
-				aria-disabled={busy || undefined}
-				onClick={() => {
-					if (!busy) onEdit(row);
-				}}
-			>
-				<strong id={"title-" + row.id}>{row.title}</strong>
-				{note && note !== row.title && <span>{note}</span>}
-			</button>
+			{row.original_url && !row.deleted_at ? (
+				<a
+					className="detail"
+					aria-label={"เปิด " + row.title}
+					href={row.original_url}
+					target="_blank"
+					rel="noreferrer"
+					draggable={false}
+					onClick={(event) => {
+						void api("bookmarks/" + row.id + "/open", "POST").catch(() => {});
+						if (tg?.openLink) {
+							event.preventDefault();
+							tg.openLink(row.original_url);
+						}
+					}}
+				>
+					{content}
+				</a>
+			) : (
+				<button
+					type="button"
+					className="detail"
+					aria-labelledby={"title-" + row.id}
+					aria-disabled={busy || undefined}
+					onClick={() => {
+						if (!busy) onEdit(row);
+					}}
+				>
+					{content}
+				</button>
+			)}
 			{row.tags.length > 0 && (
 				<div className="chips">
 					{row.tags.slice(0, 2).map((tag) => (
@@ -119,30 +148,25 @@ export function BookmarkCard({
 				{row.deleted_at ? (
 					<button
 						type="button"
-						className="open-link"
+						className="card-action"
 						disabled={busy}
 						onClick={() => patch({ deleted_at: null })}
 					>
 						กู้คืน
 					</button>
-				) : row.original_url ? (
-					<a
-						className="open-link"
-						aria-label={"เปิด " + row.title}
-						href={row.original_url}
-						target="_blank"
-						rel="noreferrer"
-						onClick={(event) => {
-							void api("bookmarks/" + row.id + "/open", "POST").catch(() => {});
-							if (tg?.openLink) {
-								event.preventDefault();
-								tg.openLink(row.original_url);
-							}
+				) : (
+					<button
+						type="button"
+						className="card-action"
+						aria-label={"แก้ไข " + row.title}
+						aria-disabled={busy || undefined}
+						onClick={() => {
+							if (!busy) onEdit(row);
 						}}
 					>
-						เปิด <ExternalLink aria-hidden="true" />
-					</a>
-				) : null}
+						แก้ไข <Pencil aria-hidden="true" />
+					</button>
+				)}
 			</footer>
 		</article>
 	);

@@ -430,7 +430,7 @@ test("library layout, theme, search, keyboard, bulk actions, drag and session", 
 	await expect.poll(() => opens).toEqual([2]);
 
 	const edit = page.getByRole("button", {
-		name: "คู่มือที่เก็บไว้อ่าน 1",
+		name: "แก้ไข คู่มือที่เก็บไว้อ่าน 1",
 		exact: true,
 	});
 	await edit.focus();
@@ -589,7 +589,7 @@ test("A3 · note edits preserve imported tags containing spaces", async ({
 		tags,
 	});
 	await page
-		.getByRole("button", { name: "คู่มือที่เก็บไว้อ่าน 1", exact: true })
+		.getByRole("button", { name: "แก้ไข คู่มือที่เก็บไว้อ่าน 1", exact: true })
 		.click();
 	const dialog = page.getByRole("dialog");
 	await dialog.getByLabel("โน้ต").fill("บันทึกเพิ่ม");
@@ -605,7 +605,7 @@ test("A3 · unchanged normalized fields do not trigger a PATCH and tags have a l
 }) => {
 	const { patches, unexpected } = await fixture(page);
 	const edit = page.getByRole("button", {
-		name: "คู่มือที่เก็บไว้อ่าน 1",
+		name: "แก้ไข คู่มือที่เก็บไว้อ่าน 1",
 		exact: true,
 	});
 	await edit.click();
@@ -662,7 +662,7 @@ test("A3 · note edits preserve a folder missing from the menu", async ({
 		folder: "หมวดเดิม",
 	});
 	await page
-		.getByRole("button", { name: "คู่มือที่เก็บไว้อ่าน 1", exact: true })
+		.getByRole("button", { name: "แก้ไข คู่มือที่เก็บไว้อ่าน 1", exact: true })
 		.click();
 	const dialog = page.getByRole("dialog");
 	await dialog.getByLabel("โน้ต").fill("แก้เฉพาะโน้ต");
@@ -688,7 +688,7 @@ test("A3 · late folder options retain the original selection and allow delibera
 		ready,
 	);
 	await page
-		.getByRole("button", { name: "คู่มือที่เก็บไว้อ่าน 1", exact: true })
+		.getByRole("button", { name: "แก้ไข คู่มือที่เก็บไว้อ่าน 1", exact: true })
 		.click();
 	const dialog = page.getByRole("dialog");
 	const folder = dialog.getByLabel("หมวด");
@@ -897,7 +897,7 @@ test("C1 · layout and sheet at Thai content widths in both themes", async ({
 				});
 			}
 			const editor = card.getByRole("button", {
-				name: new RegExp(title.slice(0, 30)),
+				name: new RegExp("แก้ไข " + title.slice(0, 30)),
 			});
 			await editor.focus();
 			await page.keyboard.press("Enter");
@@ -968,7 +968,7 @@ test("C1 · conflict keeps the draft and a trash move can be undone on version",
 		.filter({ hasText: "คู่มือที่เก็บไว้อ่าน 1" })
 		.first();
 	const edit = card.getByRole("button", {
-		name: "คู่มือที่เก็บไว้อ่าน 1",
+		name: "แก้ไข คู่มือที่เก็บไว้อ่าน 1",
 		exact: true,
 	});
 	await edit.click();
@@ -1009,7 +1009,7 @@ test("C1 · undo stays in view after trashing the last card on a scrolled page",
 }) => {
 	const { rows, unexpected } = await fixture(page);
 	const last = page.getByRole("button", {
-		name: "คู่มือที่เก็บไว้อ่าน 9",
+		name: "แก้ไข คู่มือที่เก็บไว้อ่าน 9",
 		exact: true,
 	});
 	await last.scrollIntoViewIfNeeded();
@@ -1023,7 +1023,7 @@ test("C1 · undo stays in view after trashing the last card on a scrolled page",
 		.getByRole("button", { name: "ลบ", exact: true })
 		.click();
 	await expect(
-		page.getByRole("button", { name: "คู่มือที่เก็บไว้อ่าน 10" }),
+		page.getByRole("button", { name: "แก้ไข คู่มือที่เก็บไว้อ่าน 10" }),
 	).toBeVisible();
 	const undo = page.getByRole("button", { name: "เลิกทำ" });
 	await expect(undo).toBeInViewport({ ratio: 1 });
@@ -1113,7 +1113,7 @@ test("C1 · undo cannot restore a later trash operation from a fresher PATCH res
 	const { state, rows, bulk } = await fixture(page);
 	state.newerTrash = true;
 	await page
-		.getByRole("button", { name: "คู่มือที่เก็บไว้อ่าน 1", exact: true })
+		.getByRole("button", { name: "แก้ไข คู่มือที่เก็บไว้อ่าน 1", exact: true })
 		.click();
 	page.once("dialog", (dialog) => dialog.accept());
 	await page
@@ -1138,7 +1138,7 @@ test("C1 · stale card actions wait for the refreshed row version", async ({
 		release = resolve;
 	});
 	const edit = page.getByRole("button", {
-		name: "คู่มือที่เก็บไว้อ่าน 1",
+		name: "แก้ไข คู่มือที่เก็บไว้อ่าน 1",
 		exact: true,
 	});
 	const card = page.locator("article").filter({ has: edit });
@@ -1162,7 +1162,7 @@ test("C1 · manual trash recovery clears the previous undo action", async ({
 }, info) => {
 	const { rows } = await fixture(page);
 	await page
-		.getByRole("button", { name: "คู่มือที่เก็บไว้อ่าน 1", exact: true })
+		.getByRole("button", { name: "แก้ไข คู่มือที่เก็บไว้อ่าน 1", exact: true })
 		.click();
 	page.once("dialog", (dialog) => dialog.accept());
 	await page
@@ -1205,7 +1205,7 @@ test("C1 · closing details preserves the library scroll and cursor page", async
 }) => {
 	await fixture(page);
 	const target = page.getByRole("button", {
-		name: "คู่มือที่เก็บไว้อ่าน 9",
+		name: "แก้ไข คู่มือที่เก็บไว้อ่าน 9",
 		exact: true,
 	});
 	const main = page.locator("main");
@@ -1221,7 +1221,7 @@ test("C1 · closing details preserves the library scroll and cursor page", async
 	);
 	await page.getByRole("button", { name: "ถัดไป", exact: true }).click();
 	const older = page.getByRole("button", {
-		name: "คู่มือที่เก็บไว้อ่าน 10",
+		name: "แก้ไข คู่มือที่เก็บไว้อ่าน 10",
 		exact: true,
 	});
 	await older.click();
@@ -1323,7 +1323,7 @@ test("D2 related links and text preserve drafts and ignore unusable links", asyn
 		}),
 	);
 	await page
-		.getByRole("button", { name: bookmarks[1].title, exact: true })
+		.getByRole("button", { name: "แก้ไข " + bookmarks[1].title, exact: true })
 		.click();
 	const dialog = page.getByRole("dialog");
 	const note = dialog.getByLabel("โน้ต");
@@ -1591,4 +1591,37 @@ test("D4 · oversized verified export offers each file for separate download", a
 		restored.push(...JSON.parse(bytes.toString()).items);
 	}
 	expect(restored).toEqual(items);
+});
+
+test("a card opens its link, edits from its own button and explains the page", async ({
+	page,
+}) => {
+	const { opens, patches, unexpected } = await fixture(page, undefined, {
+		note: "",
+		description: "สรุปวิธีดูแลต้นไม้ในคอนโด",
+	});
+	const title = bookmarks[1].title;
+	const card = page.locator("article").nth(1);
+	await expect(card).toContainText("สรุปวิธีดูแลต้นไม้ในคอนโด");
+	await expect(card).not.toContainText("https://");
+	await card.getByText("สรุปวิธีดูแลต้นไม้ในคอนโด").click();
+	await page.evaluate(() => window.dispatchEvent(new Event("messageopened")));
+	await expect(page.locator("html")).toHaveAttribute(
+		"data-opened",
+		bookmarks[1].original_url,
+	);
+	await expect.poll(() => opens).toEqual([2]);
+	await expect(page.getByRole("dialog")).toBeHidden();
+	await card.getByRole("button", { name: "แก้ไข " + title }).click();
+	await expect(page.getByRole("dialog")).toContainText(
+		"จากข้อมูลหน้าเว็บ · สรุปวิธีดูแลต้นไม้ในคอนโด",
+	);
+	await page.keyboard.press("Escape");
+	// A text entry has no link, so both controls lead to its details.
+	const text = page.locator("article").first();
+	await expect(text.getByRole("link")).toHaveCount(0);
+	await text.getByRole("button", { name: bookmarks[0].title, exact: true }).click();
+	await expect(page.getByRole("dialog")).toBeVisible();
+	expect(patches).toEqual([]);
+	expect(unexpected).toEqual([]);
 });

@@ -10,7 +10,7 @@
 - [Login](../../api/middleware/auth.ts) ตรวจ HMAC, เจ้าของและ auth_date การเข้าใหม่รับอายุไม่เกิน 300 วินาที ใช้ init_hash กัน replay อายุ session 30 นาที reload ต้องมี proof และหมุน Bearer โดยไม่ยืดอายุ [session](../../api/middleware/session.ts) ใช้ cookie Secure, HttpOnly, SameSite=Strict และถอน bearer/proof เมื่อออก
 - [Shortcut](../../api/modules/shortcut/save.ts) แยกสิทธิ์ shortcut:save ตรวจ token hash, อายุและการถอน ใช้แทน session ไม่ได้
 - [หน้าเว็บ](../../web/index.html) มี meta CSP จำกัด script ที่ self และ telegram.org, connect ที่ self และยังอนุญาต inline style
-- [publicFetch](../../api/fetch.ts) ตรวจ HTTPS, host ใน allowlist, ข้อมูลอ่อนไหว, DNS และ IP สาธารณะ ตรวจ redirect ใหม่ จำกัดชนิด ขนาดและเวลา การตรวจ DNS ก่อนเชื่อมต่อยังมีช่องว่างหากปลายทางเปลี่ยน IP
+- [publicFetch](../../api/fetch.ts) ตรวจ HTTPS, host ใน allowlist, ข้อมูลอ่อนไหว, DNS และ IP สาธารณะ ค่า `*` ใน allowlist อนุญาตทุก host สาธารณะและเปิดเผยว่ามีการบันทึกลิงก์ให้เว็บปลายทางทราบ เงื่อนไขอื่นยังบังคับครบ HTML ที่ยาวเกิน 128 KB ใช้เฉพาะส่วนต้น ตรวจ redirect ใหม่ จำกัดชนิด ขนาดและเวลา การตรวจ DNS ก่อนเชื่อมต่อยังมีช่องว่างหากปลายทางเปลี่ยน IP
 
 ## ข้อกำหนด
 

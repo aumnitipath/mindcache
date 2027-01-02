@@ -26,6 +26,28 @@ ORDER BY (SELECT b.id FROM bookmarks b WHERE b.owner_id=f.owner_id AND b.folder_
 		owner(e),
 		except,
 	);
+// Quick choices on a Telegram card. Sent buttons store the position, so only
+// append to this list and never reorder it.
+export const quickFolders = [
+	["💪", "สุขภาพ"],
+	["🚗", "รถ"],
+	["📚", "ความรู้"],
+	["🛠", "Skill"],
+	["🤖", "AI"],
+	["💰", "การเงิน"],
+	["💼", "งาน"],
+	["🍜", "อาหาร"],
+	["✈️", "ท่องเที่ยว"],
+	["🎬", "บันเทิง"],
+	["🛒", "ช้อปปิ้ง"],
+	["📰", "ข่าว"],
+] as const;
+export async function quickFolder(e: Env, position: number) {
+	const choice = quickFolders[position - 1];
+	valid(choice);
+	const name = choice[1];
+	return (await folderByTag(e, [name])) ?? ensureFolder(e, [name]);
+}
 export async function ensureFolder(e: Env, path: string[]) {
 	valid(path.length > 0 && path.length <= 12);
 	let parent: number | null = null;
